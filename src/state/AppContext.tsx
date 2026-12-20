@@ -89,6 +89,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       ...(s ?? {}),
       tmdbKey: s?.tmdbKey || DEFAULT_SETTINGS.tmdbKey,
       watchmodeKey: s?.watchmodeKey || DEFAULT_SETTINGS.watchmodeKey,
+      geminiKey: s?.geminiKey || DEFAULT_SETTINGS.geminiKey,
       streaming: {
         ...DEFAULT_STREAMING,
         country: detectedCountry,

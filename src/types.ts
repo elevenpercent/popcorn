@@ -135,6 +135,7 @@ const ENV_TMDB = (
   ''
 ).trim();
 const ENV_WATCHMODE = ((import.meta.env.VITE_WATCHMODE_KEY as string | undefined) || '').trim();
+const ENV_GEMINI = ((import.meta.env.VITE_GEMINI_KEY as string | undefined) || '').trim();
 
 export const DEFAULT_STREAMING: StreamingConfig = {
   setupComplete: false,
@@ -151,7 +152,7 @@ export const DEFAULT_STREAMING: StreamingConfig = {
 export const DEFAULT_SETTINGS: Settings = {
   tmdbKey: ENV_TMDB,
   watchmodeKey: ENV_WATCHMODE,
-  geminiKey: '',
+  geminiKey: ENV_GEMINI,
   geminiModel: 'gemini-3.5-flash-lite',
   supabaseUrl: '',
   supabaseAnonKey: '',
