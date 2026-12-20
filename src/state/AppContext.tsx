@@ -10,6 +10,8 @@ import { ACTION_WEIGHTS, applyAction, applySignal, emptyProfile, isExplicit } fr
 export const ACTION_LIST: Record<ExplicitAction, ListName> = {
   love: 'loved',
   like: 'liked',
+  meh: 'meh',
+  watched: 'watched',
   hate: 'hated',
   save: 'watch',
   skip: 'skipped',
@@ -19,6 +21,8 @@ const LIST_WEIGHT: Record<ListName, number> = {
   loved: ACTION_WEIGHTS.love,
   watch: ACTION_WEIGHTS.save,
   liked: ACTION_WEIGHTS.like,
+  watched: ACTION_WEIGHTS.watched,
+  meh: ACTION_WEIGHTS.meh,
   skipped: ACTION_WEIGHTS.skip,
   hated: ACTION_WEIGHTS.hate,
 };
@@ -151,7 +155,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         const neutral = applySignal(prevProfile, full, -LIST_WEIGHT[prevList], false);
         next = applySignal(neutral, full, ACTION_WEIGHTS[action], false);
       } else {
-        next = applyAction(prevProfile, full, action);
+        next = applyAction(prevProfile, full, action, meta.dwellMs);
       }
       profileRef.current = next;
       setProfile(next);

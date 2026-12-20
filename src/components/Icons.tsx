@@ -162,3 +162,41 @@ export const IconVolumeOff = (p: SVGProps<SVGSVGElement>) => (
     <path d="M16.5 9.5l4.5 5M21 9.5l-4.5 5" />
   </svg>
 );
+export const IconTrash = (p: SVGProps<SVGSVGElement>) => (
+  <svg {...base(p)}>
+    <path d="M4.5 7h15M9.5 7V4.8a1 1 0 0 1 1-1h3a1 1 0 0 1 1 1V7M7 7l.8 12.2a1.5 1.5 0 0 0 1.5 1.3h5.4a1.5 1.5 0 0 0 1.5-1.3L17 7" />
+    <path d="M10 11v5.5M14 11v5.5" />
+  </svg>
+);
+/** Authentic iOS-style neutral face (:|) — consistent across iOS, Android, and desktop */
+export const IconIosNeutral = ({ width = 26, height = 26, className = '' }: { width?: number; height?: number; className?: string }) => (
+  <svg width={width} height={height} viewBox="0 0 36 36" fill="none" aria-hidden="true" className={className}>
+    <defs>
+      <radialGradient id="iosFaceN" cx="35%" cy="28%" r="72%">
+        <stop offset="0%" stopColor="#FFF078" />
+        <stop offset="62%" stopColor="#FFD233" />
+        <stop offset="100%" stopColor="#F5A600" />
+      </radialGradient>
+    </defs>
+    <circle cx="18" cy="18" r="16.5" fill="url(#iosFaceN)" />
+    <ellipse cx="12.6" cy="15.2" rx="1.95" ry="2.45" fill="#4A2E0B" />
+    <ellipse cx="23.4" cy="15.2" rx="1.95" ry="2.45" fill="#4A2E0B" />
+    <line x1="12.2" y1="23.4" x2="23.8" y2="23.4" stroke="#4A2E0B" strokeWidth="2.3" strokeLinecap="round" />
+  </svg>
+);
+/** Authentic iOS-style warm smile face (:)) — consistent across iOS, Android, and desktop */
+export const IconIosSmile = ({ width = 26, height = 26, className = '' }: { width?: number; height?: number; className?: string }) => (
+  <svg width={width} height={height} viewBox="0 0 36 36" fill="none" aria-hidden="true" className={className}>
+    <defs>
+      <radialGradient id="iosFaceS" cx="35%" cy="28%" r="72%">
+        <stop offset="0%" stopColor="#FFF078" />
+        <stop offset="62%" stopColor="#FFD233" />
+        <stop offset="100%" stopColor="#F5A600" />
+      </radialGradient>
+    </defs>
+    <circle cx="18" cy="18" r="16.5" fill="url(#iosFaceS)" />
+    <ellipse cx="12.6" cy="14.8" rx="1.95" ry="2.45" fill="#4A2E0B" />
+    <ellipse cx="23.4" cy="14.8" rx="1.95" ry="2.45" fill="#4A2E0B" />
+    <path d="M11.8 22.1c1.7 2.8 4 4.1 6.2 4.1s4.5-1.3 6.2-4.1" stroke="#4A2E0B" strokeWidth="2.35" strokeLinecap="round" />
+  </svg>
+);

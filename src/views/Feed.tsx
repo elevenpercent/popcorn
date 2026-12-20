@@ -259,11 +259,19 @@ export function Feed({ active, onSearch, onOpenMeSetup }: FeedProps) {
     if (!el || !el.clientHeight) return;
     const i = Math.round(el.scrollTop / el.clientHeight);
     if (i !== live.current.index) {
-      leaveCard(live.current.index);
+      const prevIdx = live.current.index;
+      leaveCard(prevIdx);
+      // Scrolling BACK UP to a card you already passed is a strong curiosity signal
+      if (i < prevIdx) {
+        const target = live.current.queue[i];
+        if (target && !live.current.lists.has(target.movie.id)) {
+          act(target.movie, 'revisit', { dwellMs: 0, source: 'scroll_back' });
+        }
+      }
       enteredAt.current = performance.now();
       setIndex(i);
     }
-  }, [leaveCard]);
+  }, [leaveCard, act]);
 
   useEffect(() => {
     if (active) {
@@ -295,7 +303,6 @@ export function Feed({ active, onSearch, onOpenMeSetup }: FeedProps) {
       const dwell = performance.now() - enteredAt.current;
       act(c.movie, action, { dwellMs: dwell, source: c.bucket });
       showUndo();
-      if (navigator.vibrate) navigator.vibrate(action === 'hate' ? 16 : 10);
       scrollNext(i);
     },
     [act, showUndo, scrollNext],
@@ -310,9 +317,22 @@ export function Feed({ active, onSearch, onOpenMeSetup }: FeedProps) {
       }
       act(c.movie, 'love', { dwellMs: performance.now() - enteredAt.current, source: c.bucket });
       showUndo();
-      if (navigator.vibrate) navigator.vibrate(14);
     },
     [act, removeFromLists, showUndo],
+  );
+
+  const onToggleWatched = useCallback(
+    (c: Candidate) => {
+      const state = live.current.lists.get(c.movie.id);
+      if (state === 'watched') {
+        removeFromLists(c.movie.id);
+        showToast('Unmarked watched');
+        return;
+      }
+      act(c.movie, 'watched', { dwellMs: performance.now() - enteredAt.current, source: c.bucket });
+      showToast('Marked as watched');
+    },
+    [act, removeFromLists, showToast],
   );
 
   const onToggleBookmark = useCallback(
@@ -325,9 +345,22 @@ export function Feed({ active, onSearch, onOpenMeSetup }: FeedProps) {
       }
       act(c.movie, 'save', { dwellMs: performance.now() - enteredAt.current, source: c.bucket });
       showToast('Saved to Watchlist');
-      if (navigator.vibrate) navigator.vibrate(8);
     },
     [act, removeFromLists, showToast],
+  );
+
+  const onUnmuteSignal = useCallback(
+    (c: Candidate) => {
+      act(c.movie, 'unmute_clip', { dwellMs: performance.now() - enteredAt.current, source: 'audio' });
+    },
+    [act],
+  );
+
+  const onHesitateSignal = useCallback(
+    (c: Candidate) => {
+      act(c.movie, 'hesitate', { dwellMs: performance.now() - enteredAt.current, source: 'hesitate' });
+    },
+    [act],
   );
 
   const onUndo = useCallback(async () => {
@@ -503,10 +536,12 @@ export function Feed({ active, onSearch, onOpenMeSetup }: FeedProps) {
               detailsOpen={!!details}
               listState={lists.get(c.movie.id)}
               avail={avail}
-              onSwipeLove={() => onSwipeCommit(card, i, 'love')}
-              onSwipeHate={() => onSwipeCommit(card, i, 'hate')}
+              onSwipeAction={(action) => onSwipeCommit(card, i, action)}
               onToggleLove={() => onToggleLove(card)}
+              onToggleWatched={() => onToggleWatched(card)}
               onToggleBookmark={() => onToggleBookmark(card)}
+              onUnmuteSignal={() => onUnmuteSignal(card)}
+              onHesitateSignal={() => onHesitateSignal(card)}
               onDetails={() => onDetails(card)}
             />
           );

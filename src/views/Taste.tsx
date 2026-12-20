@@ -25,7 +25,7 @@ export function Taste({
 }) {
   const { lists, moviesIn, profile, settings } = useApp();
   const [section, setSection] = useState<SectionTab>('watch');
-  const [ratedSub, setRatedSub] = useState<'loved' | 'hated'>('loved');
+  const [ratedSub, setRatedSub] = useState<'loved' | 'watched' | 'hated'>('loved');
   const [details, setDetails] = useState<Movie | null>(null);
 
   const watchCount = useMemo(() => {
@@ -37,6 +37,7 @@ export function Taste({
   }, [lists]);
 
   const lovedMovies = useMemo(() => [...moviesIn('loved'), ...moviesIn('liked')], [moviesIn]);
+  const watchedMovies = useMemo(() => [...moviesIn('watched'), ...moviesIn('meh')], [moviesIn]);
   const hatedMovies = useMemo(() => moviesIn('hated'), [moviesIn]);
 
   return (
@@ -108,7 +109,7 @@ export function Taste({
                 type="button"
                 id="rated-loved"
                 onClick={() => setRatedSub('loved')}
-                className={`h-9 rounded-full px-4 text-[13px] font-medium transition-colors ${
+                className={`h-9 rounded-full px-3.5 text-[12px] font-medium transition-colors ${
                   ratedSub === 'loved' ? 'bg-paper text-surface' : 'bg-surface text-mute hover:text-paper'
                 }`}
               >
@@ -116,9 +117,19 @@ export function Taste({
               </button>
               <button
                 type="button"
+                id="rated-watched"
+                onClick={() => setRatedSub('watched')}
+                className={`h-9 rounded-full px-3.5 text-[12px] font-medium transition-colors ${
+                  ratedSub === 'watched' ? 'bg-paper text-surface' : 'bg-surface text-mute hover:text-paper'
+                }`}
+              >
+                Watched ({watchedMovies.length})
+              </button>
+              <button
+                type="button"
                 id="rated-hated"
                 onClick={() => setRatedSub('hated')}
-                className={`h-9 rounded-full px-4 text-[13px] font-medium transition-colors ${
+                className={`h-9 rounded-full px-3.5 text-[12px] font-medium transition-colors ${
                   ratedSub === 'hated' ? 'bg-paper text-surface' : 'bg-surface text-mute hover:text-paper'
                 }`}
               >
@@ -127,7 +138,7 @@ export function Taste({
             </div>
             <ListPane
               list={ratedSub}
-              movies={ratedSub === 'loved' ? lovedMovies : hatedMovies}
+              movies={ratedSub === 'loved' ? lovedMovies : ratedSub === 'watched' ? watchedMovies : hatedMovies}
               profile={profile}
               onOpen={setDetails}
             />

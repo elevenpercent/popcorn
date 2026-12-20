@@ -31,8 +31,8 @@ export interface Movie {
   clipKind?: 'clip' | 'teaser' | 'trailer' | null;
 }
 
-export type ExplicitAction = 'love' | 'save' | 'like' | 'skip' | 'hate';
-export type ImplicitAction = 'dwell_short' | 'dwell_long' | 'open_details';
+export type ExplicitAction = 'love' | 'save' | 'like' | 'meh' | 'watched' | 'skip' | 'hate';
+export type ImplicitAction = 'dwell_short' | 'dwell_long' | 'open_details' | 'unmute_clip' | 'revisit' | 'hesitate';
 export type AnyAction = ExplicitAction | ImplicitAction;
 
 export interface Interaction {
@@ -46,6 +46,13 @@ export interface Interaction {
 
 export type WeightMap = Record<string, number>;
 
+export interface SessionMood {
+  genres: WeightMap;
+  keywords: WeightMap;
+  decades: WeightMap;
+  updatedAt: number;
+}
+
 export interface TasteProfile {
   genres: WeightMap;
   keywords: WeightMap; // key: keyword name (lowercase)
@@ -55,11 +62,18 @@ export interface TasteProfile {
   cast: WeightMap;
   decades: WeightMap; // key: "1990s"
   ratings: WeightMap; // key: rating bucket e.g. "7.5"
+  /** 2nd-order cross-feature synergies (Genre×Genre and Genre×Decade) */
+  genrePairs?: WeightMap;
+  genreDecades?: WeightMap;
+  /** Exposure counts for Bayesian shrinkage / confidence calibration */
+  exposures?: WeightMap;
+  /** Fast-decaying live session mood (TikTok-style tonight's vibe) */
+  session?: SessionMood;
   explicitCount: number;
   updatedAt: number;
 }
 
-export type ListName = 'watch' | 'loved' | 'liked' | 'hated' | 'skipped';
+export type ListName = 'watch' | 'loved' | 'liked' | 'meh' | 'watched' | 'hated' | 'skipped';
 
 export interface ListEntry {
   movieId: number;

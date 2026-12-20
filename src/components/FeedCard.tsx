@@ -1,10 +1,19 @@
 import { memo, useEffect, useRef, useState } from 'react';
-import type { Candidate, ListName } from '../types';
+import type { Candidate, ExplicitAction, ListName } from '../types';
 import type { AvailabilityBadge } from '../engine/availability';
 import { backdropUrl, posterUrl } from '../api/tmdb';
 import { loadYouTubeApi, type YTPlayer } from '../api/youtubePlayer';
 import { fmtRuntime } from './format';
-import { IconBookmark, IconHeart, IconInfo, IconVolume, IconVolumeOff } from './Icons';
+import {
+  IconBookmark,
+  IconEye,
+  IconHeart,
+  IconIosNeutral,
+  IconIosSmile,
+  IconTrash,
+  IconVolume,
+  IconVolumeOff,
+} from './Icons';
 
 interface FeedCardProps {
   c: Candidate;
@@ -14,16 +23,37 @@ interface FeedCardProps {
   detailsOpen: boolean;
   listState?: ListName;
   avail?: AvailabilityBadge;
-  onSwipeLove: () => void;
-  onSwipeHate: () => void;
+  onSwipeAction: (action: ExplicitAction) => void;
   onToggleLove: () => void;
+  onToggleWatched: () => void;
   onToggleBookmark: () => void;
+  onUnmuteSignal: () => void;
+  onHesitateSignal: () => void;
   onDetails: () => void;
 }
 
-const COMMIT_X = 72;
+type PickerSide = 'left' | 'right';
+type PickerPick = 'hate' | 'meh' | 'love' | 'like';
+
+interface PickerState {
+  side: PickerSide;
+  pick: PickerPick;
+  committed: boolean;
+}
+
+const ENGAGE_X = 36; // horizontal distance where the iOS radial picker pops out
+const COMMIT_X = 68; // release threshold (or quick flick)
+const TILT_Y = 24; // vertical thumb tilt while holding to choose up vs down option
 const FLICK_VX = 0.45;
-const FLY_MS = 200;
+const FLY_MS = 190;
+
+const haptic = (ms: number | number[]) => {
+  try {
+    if (navigator.vibrate) navigator.vibrate(ms);
+  } catch {
+    // ignore
+  }
+};
 
 function FeedCardBase({
   c,
@@ -33,10 +63,12 @@ function FeedCardBase({
   detailsOpen,
   listState,
   avail,
-  onSwipeLove,
-  onSwipeHate,
+  onSwipeAction,
   onToggleLove,
+  onToggleWatched,
   onToggleBookmark,
+  onUnmuteSignal,
+  onHesitateSignal,
   onDetails,
 }: FeedCardProps) {
   const m = c.movie;
@@ -46,14 +78,16 @@ function FeedCardBase({
   const videoKey = m.clipKey ?? m.trailerKey ?? null;
   const startSec = m.clipKind === 'clip' ? 0 : 14;
 
-  const [dx, setDx] = useState(0);
+  const cardRef = useRef<HTMLDivElement>(null);
+  const [picker, setPicker] = useState<PickerState | null>(null);
   const [flyDir, setFlyDir] = useState<'left' | 'right' | null>(null);
   const [posterFailed, setPosterFailed] = useState(false);
   const [posterLoaded, setPosterLoaded] = useState(false);
 
-  // Instagram-style center heart burst & right-rail pop animation keys
+  // Instagram-style center heart burst & right-rail pop animations
   const [heartBurstKey, setHeartBurstKey] = useState(0);
   const [heartBump, setHeartBump] = useState(0);
+  const [eyeBump, setEyeBump] = useState(0);
   const [bmBump, setBmBump] = useState(0);
   const [soundToast, setSoundToast] = useState<string | null>(null);
 
@@ -63,31 +97,44 @@ function FeedCardBase({
   const mountRef = useRef<HTMLDivElement>(null);
   const playerRef = useRef<YTPlayer | null>(null);
   const revealTimer = useRef<number | null>(null);
+  const unmuteLoggedRef = useRef(false);
 
   const ptr = useRef<{
     id: number;
     startX: number;
     startY: number;
+    anchorY: number;
     startT: number;
     lastX: number;
     lastT: number;
     vx: number;
     axis: 'pending' | 'x' | 'y';
-    crossed: boolean;
+    engaged: boolean;
+    lastPick: PickerPick | null;
+    lastCommitted: boolean;
   } | null>(null);
   const lastTapRef = useRef(0);
   const tapTimerRef = useRef<number | null>(null);
   const flyTimer = useRef<number | null>(null);
   const soundTimer = useRef<number | null>(null);
 
+  const resetTransform = (animate = true) => {
+    const el = cardRef.current;
+    if (!el) return;
+    el.style.transition = animate ? `transform ${FLY_MS}ms cubic-bezier(0.22, 1, 0.36, 1)` : 'none';
+    el.style.transform = 'translate3d(0px, 0px, 0px) rotate(0deg)';
+  };
+
   useEffect(() => {
-    setDx(0);
+    resetTransform(false);
+    setPicker(null);
     setFlyDir(null);
     setPosterFailed(false);
     setPosterLoaded(false);
     setClipVisible(false);
     setMuted(true);
     setSoundToast(null);
+    unmuteLoggedRef.current = false;
     return () => {
       if (tapTimerRef.current) window.clearTimeout(tapTimerRef.current);
       if (flyTimer.current) window.clearTimeout(flyTimer.current);
@@ -96,11 +143,12 @@ function FeedCardBase({
     };
   }, [m.id]);
 
-  // Reset horizontal offset if an action was undone
+  // Reset card cleanly if an action was undone
   useEffect(() => {
-    if (listState !== 'hated' && listState !== 'loved') {
+    if (!listState) {
       setFlyDir(null);
-      setDx(0);
+      setPicker(null);
+      resetTransform(true);
     }
   }, [listState]);
 
@@ -162,12 +210,10 @@ function FeedCardBase({
             if (!alive) return;
             if (e.data === YT.PlayerState.PLAYING) {
               if (revealTimer.current) window.clearTimeout(revealTimer.current);
-              // Wait 320ms so YouTube's transient center icon fully clears before revealing video
               revealTimer.current = window.setTimeout(() => {
                 if (alive) setClipVisible(true);
               }, 320);
             } else if (e.data === YT.PlayerState.ENDED) {
-              // Loop cleanly in JS without `playlist=` (which causes YouTube's Next button)
               e.target.seekTo(startSec, true);
               e.target.playVideo();
             } else if (e.data === YT.PlayerState.PAUSED) {
@@ -201,7 +247,6 @@ function FeedCardBase({
   const toggleMute = () => {
     const p = playerRef.current;
     if (!clipActive || !p) return;
-    // If mobile autoplay was blocked, a tap unlocks playback first
     if (!clipVisible) {
       try {
         p.mute();
@@ -214,6 +259,10 @@ function FeedCardBase({
     const nextMuted = !muted;
     setMuted(nextMuted);
     setSoundToast(nextMuted ? 'Muted' : 'Sound on');
+    if (!nextMuted && !unmuteLoggedRef.current) {
+      unmuteLoggedRef.current = true;
+      onUnmuteSignal();
+    }
     if (soundTimer.current) window.clearTimeout(soundTimer.current);
     soundTimer.current = window.setTimeout(() => setSoundToast(null), 900);
     try {
@@ -229,24 +278,40 @@ function FeedCardBase({
     setHeartBump((k) => k + 1);
   };
 
-  const commitHorizontal = (dir: 'left' | 'right') => {
+  const commitSwipe = (dir: 'left' | 'right', action: ExplicitAction) => {
     setClipVisible(false);
-    if (dir === 'right') triggerHeartBurst();
+    setPicker(null);
+    if (action === 'love') {
+      triggerHeartBurst();
+      haptic([10, 30, 14]);
+    } else if (action === 'hate') {
+      haptic(18);
+    } else {
+      haptic(10);
+    }
+
     const reduced = typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     const fire = () => {
       setFlyDir(null);
-      setDx(0);
-      if (dir === 'right') onSwipeLove();
-      else onSwipeHate();
+      resetTransform(false);
+      onSwipeAction(action);
     };
     if (reduced) {
       fire();
       return;
     }
+
     setFlyDir(dir);
+    const el = cardRef.current;
+    if (el) {
+      el.style.transition = `transform ${FLY_MS}ms cubic-bezier(0.22, 1, 0.36, 1)`;
+      el.style.transform = `translate3d(${dir === 'right' ? '115%' : '-115%'}, 0px, 0px) rotate(${dir === 'right' ? '9deg' : '-9deg'})`;
+    }
     if (flyTimer.current) window.clearTimeout(flyTimer.current);
     flyTimer.current = window.setTimeout(fire, FLY_MS);
   };
+
+  /* -------- 120fps direct-DOM pointer drag + hold radial picker -------- */
 
   const onPointerDown = (e: React.PointerEvent<HTMLElement>) => {
     if (flyDir) return;
@@ -259,12 +324,15 @@ function FeedCardBase({
       id: e.pointerId,
       startX: e.clientX,
       startY: e.clientY,
+      anchorY: e.clientY,
       startT: now,
       lastX: e.clientX,
       lastT: now,
       vx: 0,
       axis: 'pending',
-      crossed: false,
+      engaged: false,
+      lastPick: null,
+      lastCommitted: false,
     };
   };
 
@@ -283,8 +351,9 @@ function FeedCardBase({
         ptr.current = null;
         return;
       }
-      if (absX > 10 && absX > absY * 1.15) {
+      if (absX > 9 && absX > absY * 1.1) {
         p.axis = 'x';
+        p.anchorY = e.clientY;
         try {
           e.currentTarget.setPointerCapture(e.pointerId);
         } catch {
@@ -304,15 +373,44 @@ function FeedCardBase({
     p.lastX = e.clientX;
     p.lastT = now;
 
-    const committed = absX >= COMMIT_X;
-    if (committed && !p.crossed) {
-      p.crossed = true;
-      if (navigator.vibrate) navigator.vibrate(6);
-    } else if (!committed && p.crossed) {
-      p.crossed = false;
+    // Direct DOM transform at 120fps — zero React state churn per pixel
+    const el = cardRef.current;
+    if (el) {
+      const dampedX = Math.sign(deltaX) * Math.min(145, absX * 0.86);
+      const rot = Math.max(-8, Math.min(8, dampedX * 0.032));
+      el.style.transition = 'none';
+      el.style.transform = `translate3d(${dampedX.toFixed(1)}px, 0px, 0px) rotate(${rot.toFixed(2)}deg)`;
     }
 
-    setDx(deltaX);
+    if (absX >= ENGAGE_X) {
+      const side: PickerSide = deltaX > 0 ? 'right' : 'left';
+      const relY = e.clientY - p.anchorY;
+      // Default top option (Heart / Trash) unless user slides thumb down while holding
+      let pick: PickerPick;
+      if (side === 'right') {
+        pick = relY >= TILT_Y ? 'like' : 'love';
+      } else {
+        pick = relY >= TILT_Y ? 'meh' : 'hate';
+      }
+      const committed = absX >= COMMIT_X;
+
+      if (!p.engaged) {
+        p.engaged = true;
+        p.anchorY = e.clientY;
+        haptic(8);
+      }
+      if (pick !== p.lastPick || committed !== p.lastCommitted) {
+        if (p.lastPick && pick !== p.lastPick) haptic(7);
+        else if (committed && !p.lastCommitted) haptic(10);
+        p.lastPick = pick;
+        p.lastCommitted = committed;
+        setPicker({ side, pick, committed });
+      }
+    } else if (p.lastPick !== null) {
+      p.lastPick = null;
+      p.lastCommitted = false;
+      setPicker(null);
+    }
   };
 
   const finishPointer = (e: React.PointerEvent<HTMLElement>, cancelled: boolean) => {
@@ -328,7 +426,8 @@ function FeedCardBase({
     }
 
     if (cancelled || flyDir) {
-      setDx(0);
+      setPicker(null);
+      resetTransform(true);
       return;
     }
 
@@ -337,13 +436,14 @@ function FeedCardBase({
     const dist = Math.hypot(deltaX, deltaY);
     const elapsed = performance.now() - p.startT;
 
-    // Single tap toggles clip sound (or starts clip if iOS paused it); double-tap = Instagram Love heart burst
+    // Single tap toggles sound / starts clip; double-tap = Instagram Love heart burst
     if (p.axis === 'pending' && dist < 8 && elapsed < 360) {
       const now = performance.now();
       if (now - lastTapRef.current < 270) {
         if (tapTimerRef.current) window.clearTimeout(tapTimerRef.current);
         lastTapRef.current = 0;
         triggerHeartBurst();
+        haptic([10, 28, 14]);
         if (listState !== 'loved') onToggleLove();
       } else {
         lastTapRef.current = now;
@@ -354,34 +454,33 @@ function FeedCardBase({
           }, 270);
         }
       }
-      setDx(0);
+      resetTransform(false);
       return;
     }
 
     if (p.axis === 'x') {
       const absX = Math.abs(deltaX);
-      if (absX >= COMMIT_X || (absX >= 34 && Math.abs(p.vx) >= FLICK_VX && Math.sign(p.vx) === Math.sign(deltaX))) {
-        commitHorizontal(deltaX > 0 ? 'right' : 'left');
+      const isFlick = absX >= 34 && Math.abs(p.vx) >= FLICK_VX && Math.sign(p.vx) === Math.sign(deltaX);
+      if (absX >= COMMIT_X || isFlick) {
+        const dir: PickerSide = deltaX > 0 ? 'right' : 'left';
+        const chosen: ExplicitAction =
+          p.lastPick ?? (dir === 'right' ? 'love' : 'hate');
+        commitSwipe(dir, chosen);
         return;
+      }
+      if (p.engaged) {
+        // User engaged the picker and pulled back — subtle psychological hesitation signal
+        onHesitateSignal();
       }
     }
 
-    setDx(0);
+    setPicker(null);
+    resetTransform(true);
   };
 
   const isLoved = listState === 'loved' || listState === 'liked';
+  const isWatched = listState === 'watched' || listState === 'loved' || listState === 'liked' || listState === 'meh' || listState === 'hated';
   const isSaved = listState === 'watch';
-
-  const absX = Math.abs(dx);
-  const swipeDir: 'left' | 'right' | null = flyDir ?? (absX > 14 ? (dx > 0 ? 'right' : 'left') : null);
-  const swipeOpacity = flyDir ? 1 : Math.min(1, Math.max(0, (absX - 14) / (COMMIT_X - 14)));
-  const cardTransform = flyDir
-    ? `translate3d(${flyDir === 'right' ? '115%' : '-115%'}, 0px, 0px) rotate(${flyDir === 'right' ? '9deg' : '-9deg'})`
-    : dx !== 0
-      ? `translate3d(${dx}px, 0px, 0px) rotate(${Math.max(-9, Math.min(9, dx * 0.032)).toFixed(2)}deg)`
-      : 'translate3d(0px, 0px, 0px) rotate(0deg)';
-  const cardTransition =
-    dx !== 0 && !flyDir ? 'none' : `transform ${FLY_MS}ms cubic-bezier(0.22, 1, 0.36, 1)`;
 
   const metaBits = [`${c.score}%`, m.year ? String(m.year) : '', fmtRuntime(m.runtime)].filter(Boolean).join(' · ');
 
@@ -398,7 +497,8 @@ function FeedCardBase({
       onPointerCancel={(e) => finishPointer(e, true)}
     >
       <div
-        style={{ transform: cardTransform, transition: cardTransition }}
+        ref={cardRef}
+        style={{ willChange: 'transform' }}
         className="relative h-full w-full overflow-hidden bg-[#0a0a0a]"
       >
         {/* Ambient blurred cinema backdrop */}
@@ -427,7 +527,7 @@ function FeedCardBase({
           )}
         </div>
 
-        {/* Centered 16:10 Cinema Clip Stage — widescreen film still dissolves straight into playing video with zero YouTube UI */}
+        {/* Centered 16:10 Cinema Clip Stage */}
         {videoKey && (
           <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center">
             <div className="relative aspect-[16/10] w-full overflow-hidden bg-black">
@@ -461,26 +561,6 @@ function FeedCardBase({
         <div aria-hidden="true" className="reels-top-scrim pointer-events-none absolute inset-x-0 top-0 z-10 h-28" />
         <div aria-hidden="true" className="reels-bottom-scrim pointer-events-none absolute inset-x-0 bottom-0 z-10 h-44" />
 
-        {/* Horizontal swipe indicator (Right = Loved Heart, Left = Hate) */}
-        {swipeDir && swipeOpacity > 0.05 && (
-          <div
-            style={{ opacity: swipeOpacity }}
-            className={`pointer-events-none absolute top-24 z-30 ${
-              swipeDir === 'right' ? 'left-5 -rotate-6' : 'right-5 rotate-6'
-            }`}
-          >
-            {swipeDir === 'right' ? (
-              <span className="inline-flex items-center gap-1.5 rounded-full bg-heart px-4 py-1.5 text-[14px] font-semibold tracking-[-0.01em] text-white">
-                <IconHeart filled width={16} height={16} /> Loved
-              </span>
-            ) : (
-              <span className="inline-flex items-center rounded-full bg-black/80 px-4 py-1.5 text-[14px] font-semibold tracking-[-0.01em] text-white">
-                Hate
-              </span>
-            )}
-          </div>
-        )}
-
         {/* Instagram center-screen Heart Burst */}
         {heartBurstKey > 0 && (
           <div key={heartBurstKey} className="pointer-events-none absolute inset-0 z-30 flex items-center justify-center">
@@ -499,29 +579,31 @@ function FeedCardBase({
           </div>
         )}
 
-        {/* Compact Instagram Reels Bottom-Left Caption */}
+        {/* Clickable Bottom-Left Movie Title & Caption (replaces the old Info button) */}
         <div className="absolute bottom-4 left-4 right-[68px] z-20">
-          <div className="flex items-center gap-2">
-            <h2 className="truncate text-[18px] font-semibold leading-tight tracking-[-0.02em] text-white">
-              {m.title}
-            </h2>
-            {avail?.pill && (avail.status === 'home' || avail.status === 'vpn') && (
-              <button
-                type="button"
-                onClick={onDetails}
-                className="shrink-0 rounded-full bg-white/95 px-2.5 py-0.5 text-[11px] font-medium text-[#111111]"
-              >
-                {avail.pill.replace(/^[●⇄]\s*/, '')}
-              </button>
-            )}
-          </div>
-          <p className="mt-1 truncate text-[13px] font-medium tabular-nums text-white/85">
-            {metaBits}
-          </p>
-          <p className="mt-0.5 truncate text-[13px] text-white/70">{why}</p>
+          <button
+            type="button"
+            id={isCurrent ? 'btn-title-info' : undefined}
+            onClick={onDetails}
+            aria-label={`Open details for ${m.title}`}
+            className="block w-full text-left transition-opacity active:opacity-75"
+          >
+            <div className="flex items-center gap-2">
+              <h2 className="truncate text-[18px] font-semibold leading-tight tracking-[-0.02em] text-white">
+                {m.title}
+              </h2>
+              {avail?.pill && (avail.status === 'home' || avail.status === 'vpn') && (
+                <span className="shrink-0 rounded-full bg-white/95 px-2.5 py-0.5 text-[11px] font-medium text-[#111111]">
+                  {avail.pill.replace(/^[●⇄]\s*/, '')}
+                </span>
+              )}
+            </div>
+            <p className="mt-1 truncate text-[13px] font-medium tabular-nums text-white/85">{metaBits}</p>
+            <p className="mt-0.5 truncate text-[13px] text-white/70">{why}</p>
+          </button>
         </div>
 
-        {/* Exact Instagram Reels Right Rail: Sound (when clip playing) · Heart (Loved) · Bookmark (Watch Later) · Info */}
+        {/* Right Rail: Sound (when playing) · Heart (Loved) · Eye (Watched) · Bookmark (Watch Later) */}
         <div className="absolute bottom-4 right-2.5 z-20 flex flex-col items-center gap-4">
           {clipVisible && (
             <button
@@ -539,8 +621,13 @@ function FeedCardBase({
             type="button"
             id={isCurrent ? 'btn-heart' : undefined}
             onClick={() => {
-              if (!isLoved) triggerHeartBurst();
-              else setHeartBump((k) => k + 1);
+              if (!isLoved) {
+                triggerHeartBurst();
+                haptic([10, 28, 14]);
+              } else {
+                setHeartBump((k) => k + 1);
+                haptic(6);
+              }
               onToggleLove();
             }}
             aria-label={isLoved ? 'Remove Loved' : 'Love movie'}
@@ -559,9 +646,31 @@ function FeedCardBase({
 
           <button
             type="button"
+            id={isCurrent ? 'btn-watched' : undefined}
+            onClick={() => {
+              setEyeBump((k) => k + 1);
+              haptic(8);
+              onToggleWatched();
+            }}
+            aria-label={isWatched ? 'Marked as watched' : 'Mark as watched'}
+            className="reels-icon-shadow flex h-11 w-11 items-center justify-center text-white transition-transform active:scale-90"
+          >
+            <span
+              key={eyeBump}
+              className={`flex h-9 w-9 items-center justify-center rounded-full transition-colors ${
+                eyeBump ? 'icon-bump ' : ''
+              }${isWatched ? 'bg-white text-[#111111]' : 'text-white'}`}
+            >
+              <IconEye width={23} height={23} strokeWidth={1.9} />
+            </span>
+          </button>
+
+          <button
+            type="button"
             id={isCurrent ? 'btn-bookmark' : undefined}
             onClick={() => {
               setBmBump((k) => k + 1);
+              haptic(8);
               onToggleBookmark();
             }}
             aria-label={isSaved ? 'Remove from Watch Later' : 'Save to Watch Later'}
@@ -571,18 +680,71 @@ function FeedCardBase({
               <IconBookmark filled={isSaved} width={26} height={26} strokeWidth={1.8} />
             </span>
           </button>
-
-          <button
-            type="button"
-            id={isCurrent ? 'btn-info' : undefined}
-            onClick={onDetails}
-            aria-label="Movie info"
-            className="reels-icon-shadow flex h-11 w-11 items-center justify-center text-white transition-transform active:scale-90"
-          >
-            <IconInfo width={24} height={24} strokeWidth={1.8} />
-          </button>
         </div>
       </div>
+
+      {/* Floating iOS-smooth Swipe-and-Hold 2-Option Emotion Picker (anchored to viewport so it never tilts away) */}
+      {picker && (
+        <div
+          data-emotion-picker={picker.side}
+          className={`pointer-events-none absolute top-1/2 z-40 -translate-y-1/2 ${
+            picker.side === 'right' ? 'left-4' : 'right-4'
+          }`}
+        >
+          <div className="rise flex flex-col items-center gap-2 rounded-full bg-white/95 p-1.5 text-[#111111]">
+            {picker.side === 'right' ? (
+              <>
+                <div
+                  className={`flex h-12 w-12 items-center justify-center rounded-full transition-transform duration-150 ${
+                    picker.pick === 'love'
+                      ? 'scale-110 bg-heart text-white'
+                      : 'scale-90 bg-black/5 text-[#111111]/45'
+                  }`}
+                >
+                  <IconHeart filled width={23} height={23} />
+                </div>
+                <div
+                  className={`flex h-12 w-12 items-center justify-center rounded-full transition-transform duration-150 ${
+                    picker.pick === 'like' ? 'scale-110 bg-[#111111]/10' : 'scale-90 opacity-45'
+                  }`}
+                >
+                  <IconIosSmile width={28} height={28} />
+                </div>
+              </>
+            ) : (
+              <>
+                <div
+                  className={`flex h-12 w-12 items-center justify-center rounded-full transition-transform duration-150 ${
+                    picker.pick === 'hate'
+                      ? 'scale-110 bg-[#111111] text-white'
+                      : 'scale-90 bg-black/5 text-[#111111]/45'
+                  }`}
+                >
+                  <IconTrash width={22} height={22} />
+                </div>
+                <div
+                  className={`flex h-12 w-12 items-center justify-center rounded-full transition-transform duration-150 ${
+                    picker.pick === 'meh' ? 'scale-110 bg-[#111111]/10' : 'scale-90 opacity-45'
+                  }`}
+                >
+                  <IconIosNeutral width={28} height={28} />
+                </div>
+              </>
+            )}
+          </div>
+          <div className="mt-1.5 text-center">
+            <span className="rounded-full bg-black/75 px-2.5 py-0.5 text-[11px] font-semibold text-white">
+              {picker.pick === 'love'
+                ? 'Loved'
+                : picker.pick === 'like'
+                  ? 'Liked'
+                  : picker.pick === 'hate'
+                    ? 'Hate'
+                    : 'Meh'}
+            </span>
+          </div>
+        </div>
+      )}
     </section>
   );
 }
