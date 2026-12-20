@@ -80,12 +80,11 @@ function offlineBatch(o: BatchOptions): Candidate[] {
   }
 
   if (o.mode === 'cold') {
-    const inFilter = pool.filter((m) => matchesFilter(m, o.filter)).sort((a, b) => b.voteAverage - a.voteAverage);
-    const rest = shuffle(pool.filter((m) => !matchesFilter(m, o.filter)));
-    return [
-      ...inFilter.map((m) => toCandidate(o.profile, m, 'cold', o.filter, o.streaming)),
-      ...rest.map((m) => toCandidate(o.profile, m, 'personal', o.filter, o.streaming)),
-    ].slice(0, size);
+    const inFilter = pool.filter((m) => matchesFilter(m, o.filter));
+    return inFilter
+      .map((m) => toCandidate(o.profile, m, 'filter', o.filter, o.streaming))
+      .sort((a, b) => b.score - a.score || b.movie.voteAverage - a.movie.voteAverage)
+      .slice(0, size);
   }
 
   const topGenres = new Set(topTags(o.profile.genres, 3).map(([g]) => Number(g)));
@@ -143,13 +142,26 @@ export async function buildBatch(o: BatchOptions): Promise<Candidate[]> {
   };
 
   if (o.mode === 'cold') {
-    const [homeRes, vpnRes] = await Promise.all([
+    const genreParam = o.filter.ids.join(',');
+    const p1 = String(round * 2 + 1);
+    const p2 = String(round * 2 + 2);
+    const [homeP1, homeP2, vpnRes] = await Promise.all([
       safe(
         discover(key, {
           ...provParams,
-          with_genres: o.filter.ids.join(','),
+          with_genres: genreParam,
           sort_by: 'vote_count.desc',
-          page: String(round + 1),
+          page: p1,
+        }),
+        { items: [] as TmdbListItem[], totalPages: 0 },
+      ),
+      safe(
+        discover(key, {
+          ...provParams,
+          with_genres: genreParam,
+          sort_by: 'popularity.desc',
+          'vote_average.gte': '6.5',
+          page: p2,
         }),
         { items: [] as TmdbListItem[], totalPages: 0 },
       ),
@@ -157,7 +169,7 @@ export async function buildBatch(o: BatchOptions): Promise<Candidate[]> {
         ? safe(
             discover(key, {
               ...vpnQuery.params,
-              with_genres: o.filter.ids.join(','),
+              with_genres: genreParam,
               sort_by: 'vote_count.desc',
               page: String(round + 1),
             }),
@@ -166,11 +178,16 @@ export async function buildBatch(o: BatchOptions): Promise<Candidate[]> {
         : Promise.resolve({ items: [] as TmdbListItem[], totalPages: 0 }),
     ]);
 
-    const combinedRaw = take([...homeRes.items, ...vpnRes.items]).slice(0, size + 6).map(fromListItem);
-    const hydrated = (await hydrateAll(combinedRaw)).filter(notVetoed);
+    const combinedRaw = take([...homeP1.items, ...homeP2.items, ...vpnRes.items])
+      .filter((r) => o.filter.ids.every((g) => r.genre_ids.includes(g)))
+      .slice(0, size + 6)
+      .map(fromListItem);
+    const hydrated = (await hydrateAll(combinedRaw)).filter((m) => notVetoed(m) && matchesFilter(m, o.filter));
     const strictlyFiltered = hydrated.filter(matchesStreaming);
     const chosen = strict && strictlyFiltered.length >= 2 ? strictlyFiltered : hydrated;
-    const out = chosen.map((m) => toCandidate(o.profile, m, 'cold', o.filter, o.streaming));
+    const out = chosen
+      .map((m) => toCandidate(o.profile, m, 'filter', o.filter, o.streaming))
+      .sort((a, b) => b.score - a.score || b.movie.voteAverage - a.movie.voteAverage);
     return out.length ? out.slice(0, size) : offlineBatch(o);
   }
 
@@ -192,7 +209,16 @@ export async function buildBatch(o: BatchOptions): Promise<Candidate[]> {
           }),
           { items: [] as TmdbListItem[], totalPages: 0 },
         )
-      : Promise.resolve({ items: [] as TmdbListItem[], totalPages: 0 }),
+      : safe(
+          discover(key, {
+            ...provParams,
+            sort_by: 'popularity.desc',
+            'vote_average.gte': '7.2',
+            'vote_count.gte': strict ? '350' : '900',
+            page: String(round + 1),
+          }),
+          { items: [] as TmdbListItem[], totalPages: 0 },
+        ),
     topKw.length
       ? safe(
           discover(key, {

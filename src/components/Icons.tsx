@@ -128,3 +128,22 @@ export const IconExternal = (p: SVGProps<SVGSVGElement>) => (
     <path d="M14 5h5v5M19 5l-9 9M17 13v5a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V8a1 1 0 0 1 1-1h5" />
   </svg>
 );
+export const IconUnicorn = (p: SVGProps<SVGSVGElement>) => (
+  <svg {...base(p)}>
+    <path d="M14.5 9.5 21 3l-4.2 8.2" />
+    <path d="M5 19.5c.3-3.4 2-5.7 4.4-7.2l2.2-4.3 3.2 1.8 3.2 3.1-2.2 2.4-3.1-.4-1.7 4.6" />
+    <circle cx="13.2" cy="12" r="0.8" fill="currentColor" />
+    <path d="M5.5 6.5v2.4M4.3 7.7h2.4" />
+  </svg>
+);
+export const IconHome = (p: SVGProps<SVGSVGElement>) => (
+  <svg {...base(p)}>
+    <path d="M4 10.5 12 4l8 6.5V19a1 1 0 0 1-1 1h-4.5v-5.5h-5V20H5a1 1 0 0 1-1-1z" />
+  </svg>
+);
+export const IconUser = (p: SVGProps<SVGSVGElement>) => (
+  <svg {...base(p)}>
+    <circle cx="12" cy="8.2" r="3.6" />
+    <path d="M5 19.5c1-3.5 3.6-5.3 7-5.3s6 1.8 7 5.3" />
+  </svg>
+);

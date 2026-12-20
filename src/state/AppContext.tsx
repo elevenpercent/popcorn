@@ -5,7 +5,7 @@ import * as store from '../db/idb';
 import { movieDetail } from '../api/tmdb';
 import { FALLBACK_CATALOG } from '../data/fallbackCatalog';
 import { detectDefaultCountry } from '../data/providers';
-import { applyAction, emptyProfile, isExplicit } from '../engine/algo';
+import { ACTION_WEIGHTS, applyAction, applySignal, emptyProfile, isExplicit } from '../engine/algo';
 
 export const ACTION_LIST: Record<ExplicitAction, ListName> = {
   love: 'loved',
@@ -13,6 +13,14 @@ export const ACTION_LIST: Record<ExplicitAction, ListName> = {
   hate: 'hated',
   save: 'watch',
   skip: 'skipped',
+};
+
+const LIST_WEIGHT: Record<ListName, number> = {
+  loved: ACTION_WEIGHTS.love,
+  watch: ACTION_WEIGHTS.save,
+  liked: ACTION_WEIGHTS.like,
+  skipped: ACTION_WEIGHTS.skip,
+  hated: ACTION_WEIGHTS.hate,
 };
 
 const FALLBACK_BY_ID = new Map(FALLBACK_CATALOG.map((m) => [m.id, m]));
@@ -138,7 +146,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
       const full = isExplicit(action) || action === 'open_details' ? await hydrate(movie) : movie;
       const prevProfile = profileRef.current;
       const prevList = listsRef.current.get(full.id);
-      const next = applyAction(prevProfile, full, action);
+      let next: TasteProfile;
+      if (isExplicit(action) && prevList) {
+        const neutral = applySignal(prevProfile, full, -LIST_WEIGHT[prevList], false);
+        next = applySignal(neutral, full, ACTION_WEIGHTS[action], false);
+      } else {
+        next = applyAction(prevProfile, full, action);
+      }
       profileRef.current = next;
       setProfile(next);
       store.saveProfile(next);
@@ -189,6 +203,18 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const removeFromLists = useCallback(async (movieId: number) => {
+    const prevList = listsRef.current.get(movieId);
+    const cached = await store.getMovie(movieId);
+    if (prevList && cached) {
+      const reversed = applySignal(profileRef.current, cached, -LIST_WEIGHT[prevList], false);
+      const next: TasteProfile = {
+        ...reversed,
+        explicitCount: Math.max(0, reversed.explicitCount - 1),
+      };
+      profileRef.current = next;
+      setProfile(next);
+      await store.saveProfile(next);
+    }
     await store.removeFromList(movieId);
     setLists((l) => {
       const n = new Map(l);

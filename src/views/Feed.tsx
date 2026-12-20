@@ -1,25 +1,25 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Candidate, ExplicitAction, Movie } from '../types';
-import { COLD_START_SWIPES } from '../types';
 import { useApp } from '../state/AppContext';
 import { buildBatch, filterLabel } from '../engine/sourcing';
 import { DWELL_LONG_MS, DWELL_SHORT_MS, scoreMovie } from '../engine/algo';
 import { resolveAvailability } from '../engine/availability';
 import { rerankByVibe } from '../engine/aiReranker';
 import { posterUrl } from '../api/tmdb';
-import { ActionDock } from '../components/FeedCard';
-import { SwipeDeck, type DeckItem, type SwipeDeckHandle, type SwipeDirection } from '../components/SwipeDeck';
+import { FeedCard, type HeartIntent } from '../components/FeedCard';
 import { GenrePicker } from '../components/GenrePicker';
 import { DetailsSheet } from '../components/DetailsSheet';
-import { IconUndo } from '../components/Icons';
+import { IconSearch, IconUndo } from '../components/Icons';
+
+const RENDER_WINDOW = 4;
 
 interface FeedProps {
   active: boolean;
-  onKeys: () => void;
-  onStream: () => void;
+  onSearch: () => void;
+  onOpenMeSetup: (target: 'stream' | 'keys') => void;
 }
 
-export function Feed({ active, onKeys, onStream }: FeedProps) {
+export function Feed({ active, onSearch, onOpenMeSetup }: FeedProps) {
   const {
     ready,
     settings,
@@ -27,19 +27,19 @@ export function Feed({ active, onKeys, onStream }: FeedProps) {
     profile,
     lists,
     act,
+    removeFromLists,
     canUndo,
     undoLastAct,
     hydrate,
     moviesIn,
     interactionTotal,
   } = useApp();
-  const unlocked = profile.explicitCount >= COLD_START_SWIPES;
-  const [modePref, setModePref] = useState<'foryou' | 'genre'>('foryou');
-  const mode: 'foryou' | 'cold' = unlocked && modePref === 'foryou' ? 'foryou' : 'cold';
+
+  const [feedTab, setFeedTab] = useState<'foryou' | 'genre'>('foryou');
+  const engineMode: 'foryou' | 'cold' = feedTab === 'foryou' ? 'foryou' : 'cold';
 
   const [queue, setQueue] = useState<Candidate[]>([]);
   const [index, setIndex] = useState(0);
-  const [seenMode, setSeenMode] = useState(false);
   const [loading, setLoading] = useState(false);
   const [exhausted, setExhausted] = useState(false);
   const [aiBusy, setAiBusy] = useState(false);
@@ -47,10 +47,9 @@ export function Feed({ active, onKeys, onStream }: FeedProps) {
   const [toast, setToast] = useState('');
   const [undoVisible, setUndoVisible] = useState(false);
 
-  const deckRef = useRef<SwipeDeckHandle>(null);
-  const pendingAction = useRef<{ movieId: number; action: ExplicitAction } | null>(null);
-  const live = useRef({ queue, index, seenMode, lists, profile, settings, mode });
-  live.current = { queue, index, seenMode, lists, profile, settings, mode };
+  const scroller = useRef<HTMLDivElement>(null);
+  const live = useRef({ queue, index, lists, profile, settings, engineMode, feedTab });
+  live.current = { queue, index, lists, profile, settings, engineMode, feedTab };
   const gen = useRef(0);
   const busy = useRef(false);
   const round = useRef(0);
@@ -59,14 +58,13 @@ export function Feed({ active, onKeys, onStream }: FeedProps) {
   const dwellLongFired = useRef(new Set<number>());
   const prevInteractions = useRef(0);
   const undoTimer = useRef<number | null>(null);
+  const toastTimer = useRef<number | null>(null);
 
-  const currentRaw = queue[index];
-  const nextRaw = queue[index + 1];
-
-  // Reset Seen It toggle whenever the active card changes
-  useEffect(() => {
-    setSeenMode(false);
-  }, [currentRaw?.movie.id]);
+  const showToast = useCallback((msg: string) => {
+    setToast(msg);
+    if (toastTimer.current) window.clearTimeout(toastTimer.current);
+    toastTimer.current = window.setTimeout(() => setToast(''), 2200);
+  }, []);
 
   /* -------------------------- batch loading ------------------------- */
 
@@ -76,44 +74,43 @@ export function Feed({ active, onKeys, onStream }: FeedProps) {
     return { loved, hated: moviesIn('hated').reverse(), seeds };
   }, [moviesIn]);
 
-  const leaveUnactedCard = useCallback(
-    (i: number) => {
-      const c = live.current.queue[i];
-      if (!c) return;
-      const dwell = performance.now() - enteredAt.current;
-      if (
-        live.current.lists.has(c.movie.id) ||
-        detailsOpened.current.has(c.movie.id) ||
-        dwellLongFired.current.has(c.movie.id)
-      ) {
-        return;
-      }
-      if (dwell < DWELL_SHORT_MS) {
-        act(c.movie, 'dwell_short', { dwellMs: dwell, source: 'dwell' });
-      }
-    },
-    [act],
-  );
-
+  /**
+   * loadMode:
+   *  - 'append':   prefetch more cards at the tail
+   *  - 'upcoming': keep cards up through `index` intact and replace everything after `index`
+   *  - 'full':     fresh deck starting at card 0 (used on initial load or For You ↔ Genre switch)
+   */
   const load = useCallback(
-    async (reset: boolean) => {
-      if (busy.current && !reset) return;
-      const myGen = reset ? ++gen.current : gen.current;
+    async (loadMode: 'append' | 'upcoming' | 'full') => {
+      if (busy.current && loadMode === 'append') return;
+      const isReset = loadMode !== 'append';
+      const myGen = isReset ? ++gen.current : gen.current;
       busy.current = true;
       setLoading(true);
-      if (reset) {
+      if (isReset) {
         setExhausted(false);
         round.current = 0;
       }
+      if (loadMode === 'full') {
+        setQueue([]);
+        setIndex(0);
+        if (scroller.current) scroller.current.scrollTop = 0;
+      }
+
       const L = live.current;
-      const keep = reset ? L.queue.slice(0, L.index) : L.queue;
+      const keep =
+        loadMode === 'full'
+          ? []
+          : loadMode === 'upcoming'
+            ? L.queue.slice(0, L.index + 1)
+            : L.queue;
       const exclude = new Set<number>([...L.lists.keys(), ...keep.map((c) => c.movie.id)]);
       const { loved, hated, seeds } = seedsAndTaste();
 
       const batch = await buildBatch({
         tmdbKey: L.settings.tmdbKey,
         profile: L.profile,
-        mode: L.mode,
+        mode: L.engineMode,
         filter: L.settings.filter,
         exclude,
         seeds,
@@ -124,20 +121,24 @@ export function Feed({ active, onKeys, onStream }: FeedProps) {
       if (myGen !== gen.current) return;
 
       setQueue((q) => {
-        const base = reset ? q.slice(0, live.current.index) : q;
+        const base =
+          loadMode === 'full'
+            ? []
+            : loadMode === 'upcoming'
+              ? q.slice(0, live.current.index + 1)
+              : q;
         const have = new Set(base.map((c) => c.movie.id));
         return [...base, ...batch.filter((c) => !have.has(c.movie.id))];
       });
-      if (reset) {
+      if (loadMode === 'full') {
         enteredAt.current = performance.now();
-        setSeenMode(false);
       }
       if (!batch.length) setExhausted(true);
       busy.current = false;
       setLoading(false);
 
-      // Algo 4: optional AI vibe rerank — never reorders the top or peeking card.
-      if (L.settings.geminiKey && L.mode === 'foryou' && batch.length > 2) {
+      // Algo 4: optional AI vibe rerank — never reorders what is currently on screen.
+      if (L.settings.geminiKey && L.engineMode === 'foryou' && batch.length > 2) {
         setAiBusy(true);
         rerankByVibe({ apiKey: L.settings.geminiKey, model: L.settings.geminiModel, loved, hated, candidates: batch })
           .then((ranked) => {
@@ -162,43 +163,45 @@ export function Feed({ active, onKeys, onStream }: FeedProps) {
     [hydrate, seedsAndTaste],
   );
 
-  // initial load
+  // Initial load
   useEffect(() => {
-    if (ready && !live.current.queue.length) load(true);
+    if (ready && !live.current.queue.length) load('full');
   }, [ready, load]);
 
-  // filter / mode / key / streaming change → swap active stack immediately while preserving undo history
+  // Switching top division (For You ↔ Genre) or changing keys/streaming → fresh deck
   const st = settings.streaming;
   const streamingKey = `${st.mode}|${st.country}|${st.vpnEnabled ? `${st.vpnMode}:${st.vpnCountries.join(',')}` : 'novpn'}|${st.services.join(',')}|${st.matchChannelEquivalents}|${st.customProviders.map((c) => c.id).join(',')}`;
-  const filterKey = `${settings.filter.kind}:${settings.filter.ids.join(',')}|${mode}|${!!settings.tmdbKey}|${streamingKey}`;
-  const firstFilter = useRef(true);
+  const fullResetKey = `${feedTab}|${!!settings.tmdbKey}|${streamingKey}`;
+  const firstFull = useRef(true);
   useEffect(() => {
-    if (firstFilter.current) {
-      firstFilter.current = false;
+    if (firstFull.current) {
+      firstFull.current = false;
       return;
     }
-    if (ready) {
-      if (live.current.queue.length > live.current.index) leaveUnactedCard(live.current.index);
-      load(true);
-    }
-  }, [filterKey]); // eslint-disable-line react-hooks/exhaustive-deps
+    if (ready) load('full');
+  }, [fullResetKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // unlock toast
-  const wasUnlocked = useRef(unlocked);
+  // Changing genre chip or Unicorn combo while in Genre → refresh all movies after current card
+  const genreOnlyKey = `${settings.filter.kind}:${settings.filter.ids.join(',')}`;
+  const firstGenre = useRef(true);
   useEffect(() => {
-    if (unlocked && !wasUnlocked.current) {
-      setToast('For You unlocked — your deck is now personal');
-      setTimeout(() => setToast(''), 3200);
+    if (firstGenre.current) {
+      firstGenre.current = false;
+      return;
     }
-    wasUnlocked.current = unlocked;
-  }, [unlocked]);
+    if (!ready) return;
+    if (live.current.feedTab === 'genre') {
+      load(live.current.queue.length ? 'upcoming' : 'full');
+      showToast(`Up next · ${filterLabel(settings.filter)}`);
+    }
+  }, [genreOnlyKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // prefetch next batch when ≤5 cards remain
+  // Prefetch next batch when ≤5 cards remain
   useEffect(() => {
-    if (ready && queue.length && !exhausted && queue.length - index <= 5) load(false);
+    if (ready && queue.length && !exhausted && queue.length - index <= 5) load('append');
   }, [index, queue.length, exhausted, ready, load]);
 
-  // preload the next 3 posters into the HTTP/SW cache
+  // Preload the next 3 posters into the HTTP/SW cache
   useEffect(() => {
     for (let i = 1; i <= 3; i++) {
       const c = queue[index + i];
@@ -212,6 +215,25 @@ export function Feed({ active, onKeys, onStream }: FeedProps) {
   }, [index, queue]);
 
   /* ---------------------- dwell-time tracking ----------------------- */
+
+  const leaveCard = useCallback(
+    (i: number) => {
+      const c = live.current.queue[i];
+      if (!c) return;
+      const dwell = performance.now() - enteredAt.current;
+      if (
+        live.current.lists.has(c.movie.id) ||
+        detailsOpened.current.has(c.movie.id) ||
+        dwellLongFired.current.has(c.movie.id)
+      ) {
+        return;
+      }
+      if (dwell < DWELL_SHORT_MS) {
+        act(c.movie, 'dwell_short', { dwellMs: dwell, source: 'dwell' });
+      }
+    },
+    [act],
+  );
 
   // Live 4-second dwell timer: fire dwell_long once per unacted card while visible
   useEffect(() => {
@@ -227,115 +249,98 @@ export function Feed({ active, onKeys, onStream }: FeedProps) {
     return () => window.clearTimeout(timer);
   }, [active, ready, queue, index, lists, act]);
 
-  // Reset deck cleanly if taste profile was wiped
+  // Reset feed cleanly if taste profile was wiped
   useEffect(() => {
     if (ready && prevInteractions.current > 0 && interactionTotal === 0) {
       gen.current++;
       busy.current = false;
       dwellLongFired.current.clear();
       detailsOpened.current.clear();
-      pendingAction.current = null;
       live.current.queue = [];
       live.current.index = 0;
       setIndex(0);
-      setSeenMode(false);
       setQueue([]);
       setExhausted(false);
+      if (scroller.current) scroller.current.scrollTop = 0;
       enteredAt.current = performance.now();
-      load(true);
+      load('full');
     }
     prevInteractions.current = interactionTotal;
   }, [ready, interactionTotal, load]);
 
+  const onScroll = useCallback(() => {
+    const el = scroller.current;
+    if (!el || !el.clientHeight) return;
+    const i = Math.round(el.scrollTop / el.clientHeight);
+    if (i !== live.current.index) {
+      leaveCard(live.current.index);
+      enteredAt.current = performance.now();
+      setIndex(i);
+    }
+  }, [leaveCard]);
+
+  // Pause dwell while Me tab is active and restore snap offset on return
   useEffect(() => {
-    if (active) enteredAt.current = performance.now();
+    if (active) {
+      enteredAt.current = performance.now();
+      requestAnimationFrame(() => {
+        const el = scroller.current;
+        if (el && el.clientHeight) el.scrollTop = live.current.index * el.clientHeight;
+      });
+    }
   }, [active]);
 
   /* ---------------------------- actions ----------------------------- */
 
-  const decorate = useCallback(
-    (c: Candidate): DeckItem => {
-      const liveScore = scoreMovie(profile, c.movie, {
-        bucket: c.bucket,
-        seedTitle: c.seedTitle,
-        filterLabel: filterLabel(settings.filter),
-      });
-      const keepOldWhy = c.bucket === 'cold' && !settings.filter.ids.every((g) => c.movie.genres.includes(g));
-      const candidate: Candidate = {
-        ...c,
-        score: liveScore.score,
-        why: keepOldWhy ? c.why : liveScore.why,
-      };
-      return {
-        candidate,
-        avail: resolveAvailability(candidate.movie, settings.streaming),
-      };
-    },
-    [profile, settings.filter, settings.streaming],
-  );
+  const showUndo = useCallback(() => {
+    setUndoVisible(true);
+    if (undoTimer.current) window.clearTimeout(undoTimer.current);
+    undoTimer.current = window.setTimeout(() => setUndoVisible(false), 4500);
+  }, []);
 
-  const commitAction = useCallback(
-    (c: Candidate, action: ExplicitAction) => {
-      const dwell = performance.now() - enteredAt.current;
-      act(c.movie, action, { dwellMs: dwell, source: c.bucket });
-      setUndoVisible(true);
-      if (undoTimer.current) window.clearTimeout(undoTimer.current);
-      undoTimer.current = window.setTimeout(() => setUndoVisible(false), 4500);
-      if (navigator.vibrate) navigator.vibrate(action === 'love' || action === 'hate' ? 18 : 8);
-      enteredAt.current = performance.now();
-      setSeenMode(false);
-      setIndex((i) => i + 1);
-    },
-    [act],
-  );
-
-  const onDeckSwipe = useCallback(
-    (dir: SwipeDirection) => {
-      const L = live.current;
-      const cur = L.queue[L.index];
-      if (!cur) return;
-
-      const pending = pendingAction.current;
-      pendingAction.current = null;
-      let action: ExplicitAction;
-      if (pending && pending.movieId === cur.movie.id) {
-        action = pending.action;
-      } else if (L.seenMode) {
-        action = dir === 'left' ? 'hate' : dir === 'up' ? 'like' : 'love';
-      } else {
-        action = dir === 'left' ? 'skip' : dir === 'up' ? 'love' : 'save';
-      }
-      commitAction(cur, action);
-    },
-    [commitAction],
-  );
-
-  const triggerAction = useCallback((action: ExplicitAction) => {
-    const L = live.current;
-    const cur = L.queue[L.index];
-    if (!cur) return;
-    pendingAction.current = { movieId: cur.movie.id, action };
-    if (action === 'skip') deckRef.current?.fly('left', '← SKIP');
-    else if (action === 'hate') deckRef.current?.fly('left', '← HATE');
-    else if (action === 'save') deckRef.current?.fly('right', 'SAVE →');
-    else if (action === 'like') deckRef.current?.fly('up', '↑ LIKED');
-    else if (action === 'love') {
-      if (L.seenMode) deckRef.current?.fly('right', 'LOVE →');
-      else deckRef.current?.fly('up', '↑ LOVED');
+  const scrollNext = useCallback((fromIdx: number) => {
+    const el = scroller.current;
+    if (el && el.clientHeight && live.current.index === fromIdx) {
+      el.scrollTo({ top: (fromIdx + 1) * el.clientHeight, behavior: 'smooth' });
     }
   }, []);
 
+  const onSwipeCommit = useCallback(
+    (c: Candidate, i: number, action: ExplicitAction) => {
+      const dwell = performance.now() - enteredAt.current;
+      act(c.movie, action, { dwellMs: dwell, source: c.bucket });
+      showUndo();
+      if (navigator.vibrate) navigator.vibrate(action === 'hate' ? 18 : 10);
+      scrollNext(i);
+    },
+    [act, showUndo, scrollNext],
+  );
+
+  const onHeart = useCallback(
+    (c: Candidate, intent: HeartIntent) => {
+      const dwell = performance.now() - enteredAt.current;
+      if (intent === 'clear') {
+        removeFromLists(c.movie.id);
+        return;
+      }
+      act(c.movie, intent, { dwellMs: dwell, source: c.bucket });
+      showUndo();
+      if (navigator.vibrate) navigator.vibrate(intent === 'love' ? 18 : 8);
+    },
+    [act, removeFromLists, showUndo],
+  );
+
   const onUndo = useCallback(async () => {
     if (undoTimer.current) window.clearTimeout(undoTimer.current);
-    pendingAction.current = null;
     setUndoVisible(false);
     const movieId = await undoLastAct();
     if (movieId === null) return;
     const idx = live.current.queue.findIndex((c) => c.movie.id === movieId);
-    if (idx >= 0) {
-      enteredAt.current = performance.now();
-      setSeenMode(false);
+    const el = scroller.current;
+    if (idx >= 0 && el && el.clientHeight) {
       setIndex(idx);
+      enteredAt.current = performance.now();
+      el.scrollTo({ top: idx * el.clientHeight, behavior: 'smooth' });
     }
   }, [undoLastAct]);
 
@@ -350,7 +355,7 @@ export function Feed({ active, onKeys, onStream }: FeedProps) {
     [act],
   );
 
-  // Keyboard swipe shortcuts (disabled while typing or a modal sheet is open)
+  // Keyboard navigation & quick triage (disabled while typing or a modal sheet is open)
   useEffect(() => {
     if (!active || details) return;
     const onKey = (e: KeyboardEvent) => {
@@ -360,8 +365,8 @@ export function Feed({ active, onKeys, onStream }: FeedProps) {
       if (e.metaKey || e.ctrlKey || e.altKey) return;
 
       const L = live.current;
+      const el = scroller.current;
       const cur = L.queue[L.index];
-
       if (e.key === 'z' && canUndo) {
         e.preventDefault();
         onUndo();
@@ -369,24 +374,28 @@ export function Feed({ active, onKeys, onStream }: FeedProps) {
       }
       if (!cur) return;
 
-      if (e.key === 'ArrowLeft' || e.key === 'x') {
+      if (e.key === 'ArrowDown' || e.key === 'j') {
         e.preventDefault();
-        triggerAction(L.seenMode ? 'hate' : 'skip');
+        if (el && el.clientHeight) {
+          const next = Math.min(L.queue.length - 1, L.index + 1);
+          el.scrollTo({ top: next * el.clientHeight, behavior: 'smooth' });
+        }
+      } else if (e.key === 'ArrowUp' || e.key === 'k') {
+        e.preventDefault();
+        if (el && el.clientHeight) {
+          const prev = Math.max(0, L.index - 1);
+          el.scrollTo({ top: prev * el.clientHeight, behavior: 'smooth' });
+        }
       } else if (e.key === 'ArrowRight' || e.key === 's') {
         e.preventDefault();
-        triggerAction(L.seenMode ? 'love' : 'save');
-      } else if (e.key === 'ArrowUp' || e.key === 'l') {
+        onSwipeCommit(cur, L.index, 'save');
+      } else if (e.key === 'ArrowLeft' || e.key === 'h') {
         e.preventDefault();
-        triggerAction(L.seenMode ? 'like' : 'love');
-      } else if (e.key === 'h') {
+        onSwipeCommit(cur, L.index, 'hate');
+      } else if (e.key === 'l') {
         e.preventDefault();
-        triggerAction('hate');
-      } else if (e.key === 'k') {
-        e.preventDefault();
-        triggerAction('like');
-      } else if (e.key === 'e') {
-        e.preventDefault();
-        setSeenMode((v) => !v);
+        const state = L.lists.get(cur.movie.id);
+        onHeart(cur, state === 'loved' ? 'clear' : state === 'liked' ? 'love' : 'like');
       } else if (e.key === 'i') {
         e.preventDefault();
         onDetails(cur);
@@ -394,100 +403,147 @@ export function Feed({ active, onKeys, onStream }: FeedProps) {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [active, details, canUndo, triggerAction, onDetails, onUndo]);
+  }, [active, details, canUndo, onSwipeCommit, onHeart, onDetails, onUndo]);
 
   /* ----------------------------- render ----------------------------- */
 
-  const progress = Math.min(profile.explicitCount, COLD_START_SWIPES);
-  const currentItem = currentRaw ? decorate(currentRaw) : null;
-  const nextItem = nextRaw ? decorate(nextRaw) : null;
-  const swipeLabels = seenMode
-    ? { left: '← HATE', right: 'LOVE →', up: '↑ LIKED' }
-    : { left: '← SKIP', right: 'SAVE →', up: '↑ LOVED' };
-
   return (
     <div className="relative flex h-full flex-col">
-      <div className="relative z-20 shrink-0 border-b hairline bg-ink">
-        <div className="flex h-[50px] items-center gap-2 px-4">
-          <div className="flex shrink-0 items-center rounded-full border hairline p-0.5" role="tablist" aria-label="Feed mode">
+      {/* Top Bar: For You | Genre division + Search */}
+      <header className="relative z-20 shrink-0 border-b hairline bg-ink">
+        <div className="grid h-[52px] grid-cols-[1fr_auto_1fr] items-center px-4">
+          <span className="font-mono text-[11px] font-medium uppercase tracking-[0.24em] text-mute">Popcorn</span>
+
+          <div
+            className="flex items-center rounded-full border hairline p-0.5"
+            role="tablist"
+            aria-label="Feed division"
+          >
             <button
+              type="button"
               id="mode-foryou"
               role="tab"
-              aria-selected={mode === 'foryou'}
-              disabled={!unlocked}
-              onClick={() => setModePref('foryou')}
-              className={`relative h-8 rounded-full px-3 font-mono text-[11px] uppercase tracking-[0.06em] transition-colors ${
-                mode === 'foryou' ? 'bg-paper text-ink' : 'text-mute'
-              } ${unlocked ? 'hover:text-paper' : ''}`}
-              title={unlocked ? 'Personal feed' : `Unlocks after ${COLD_START_SWIPES} swipes`}
+              aria-selected={feedTab === 'foryou'}
+              onClick={() => setFeedTab('foryou')}
+              className={`h-8 rounded-full px-4 font-mono text-[11px] font-medium uppercase tracking-[0.1em] transition-colors ${
+                feedTab === 'foryou' ? 'bg-paper text-ink' : 'text-mute hover:text-paper'
+              }`}
             >
-              {unlocked ? 'For You' : `${progress}/${COLD_START_SWIPES}`}
+              For You
             </button>
             <button
+              type="button"
               id="mode-genre"
               role="tab"
-              aria-selected={mode === 'cold'}
-              onClick={() => setModePref('genre')}
-              className={`h-8 rounded-full px-3 font-mono text-[11px] uppercase tracking-[0.06em] transition-colors ${
-                mode === 'cold' ? 'bg-paper text-ink' : 'text-mute hover:text-paper'
+              aria-selected={feedTab === 'genre'}
+              onClick={() => setFeedTab('genre')}
+              className={`h-8 rounded-full px-4 font-mono text-[11px] font-medium uppercase tracking-[0.1em] transition-colors ${
+                feedTab === 'genre' ? 'bg-paper text-ink' : 'text-mute hover:text-paper'
               }`}
             >
               Genre
             </button>
           </div>
-          <div className="min-w-0 flex-1 overflow-hidden">
-            <GenrePicker value={settings.filter} onChange={(filter) => updateSettings({ filter })} />
+
+          <div className="flex justify-end">
+            <button
+              type="button"
+              id="search-button"
+              onClick={onSearch}
+              aria-label="Search movies"
+              className="-mr-1.5 flex h-10 w-10 items-center justify-center rounded-full border border-transparent text-paper transition-colors hover:border-line active:scale-95"
+            >
+              <IconSearch width={18} height={18} />
+            </button>
           </div>
         </div>
-        {!unlocked && (
-          <div className="absolute inset-x-0 bottom-0 h-px bg-line">
-            <div className="h-px bg-paper transition-[width] duration-500" style={{ width: `${(progress / COLD_START_SWIPES) * 100}%` }} />
+
+        {feedTab === 'genre' && (
+          <div className="border-t hairline px-4 py-2">
+            <GenrePicker value={settings.filter} onChange={(filter) => updateSettings({ filter })} />
           </div>
         )}
-      </div>
+      </header>
 
-      {(aiBusy || loading) && unlocked && (
-        <span className="blink pointer-events-none absolute right-5 top-[58px] z-30 border hairline bg-ink px-2 py-0.5 font-mono text-[11px] uppercase tracking-[0.1em] text-mute">
+      {(aiBusy || loading) && queue.length > 0 && (
+        <span className="blink pointer-events-none absolute right-4 top-[60px] z-20 border hairline bg-ink px-2 py-0.5 font-mono text-[11px] uppercase tracking-[0.1em] text-mute">
           {aiBusy ? 'AI vibe check' : 'Curating'}
         </span>
       )}
 
-      {currentItem ? (
-        <div className="flex min-h-0 flex-1 flex-col" id="feed-scroller">
-          <SwipeDeck
-            ref={deckRef}
-            current={currentItem}
-            next={nextItem}
-            labels={swipeLabels}
-            allowUp
-            modeBanner={seenMode ? 'Seen it · Swipe to rate' : null}
-            onSwipe={onDeckSwipe}
-            onDetails={onDetails}
-          />
-          <ActionDock seenMode={seenMode} onToggleSeen={setSeenMode} onTrigger={triggerAction} />
-        </div>
-      ) : exhausted && queue.length > 0 ? (
-        <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-5 px-10 text-center">
-          <p className="font-mono text-[12px] uppercase tracking-[0.2em] text-mute">End of stack</p>
-          <p className="text-balance text-[22px] font-semibold leading-tight tracking-[-0.02em]">
-            {settings.tmdbKey ? `Nothing new in ${filterLabel(settings.filter)} right now.` : 'You’ve swiped the whole offline catalog.'}
-          </p>
-          <p className="text-[14px] text-mute">
-            {settings.tmdbKey ? 'Try another genre, combo, or enable VPN / more providers.' : 'Add a free TMDB key for an unlimited, live catalog.'}
-          </p>
-          <button className="btn btn-solid px-6" onClick={settings.tmdbKey ? onStream : onKeys}>
-            {settings.tmdbKey ? 'Adjust providers' : 'Add TMDB key'}
-          </button>
-        </div>
-      ) : (
-        <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3">
-          <span className="blink font-mono text-[11px] uppercase tracking-[0.22em] text-mute">Curating your stack</span>
-        </div>
-      )}
+      <div ref={scroller} onScroll={onScroll} className="snap-feed min-h-0 flex-1" id="feed-scroller">
+        {queue.map((c, i) => {
+          if (Math.abs(i - index) > RENDER_WINDOW) {
+            return <div key={c.movie.id} className="snap-card h-full" />;
+          }
+          const liveScore = scoreMovie(profile, c.movie, {
+            bucket: c.bucket,
+            seedTitle: c.seedTitle,
+            filterLabel: filterLabel(settings.filter),
+          });
+          const keepOldWhy =
+            c.bucket === 'filter' && !settings.filter.ids.every((g) => c.movie.genres.includes(g));
+          const card: Candidate = {
+            ...c,
+            score: liveScore.score,
+            why: keepOldWhy ? c.why : liveScore.why,
+          };
+          const avail = resolveAvailability(card.movie, settings.streaming);
+          return (
+            <FeedCard
+              key={c.movie.id}
+              c={card}
+              index={i}
+              isCurrent={i === index}
+              listState={lists.get(c.movie.id)}
+              avail={avail}
+              onSwipeHate={() => onSwipeCommit(card, i, 'hate')}
+              onSwipeSeeLater={() => onSwipeCommit(card, i, 'save')}
+              onHeart={(intent) => onHeart(card, intent)}
+              onDetails={() => onDetails(card)}
+            />
+          );
+        })}
+
+        {!queue.length && !exhausted && (
+          <div className="snap-card flex h-full flex-col items-center justify-center gap-3">
+            <span className="blink font-mono text-[11px] uppercase tracking-[0.22em] text-mute">Curating your feed</span>
+          </div>
+        )}
+
+        {exhausted && (
+          <div className="snap-card flex h-full flex-col items-center justify-center gap-5 px-10 text-center">
+            <p className="font-mono text-[12px] uppercase tracking-[0.2em] text-mute">End of stack</p>
+            <p className="text-balance text-[22px] font-semibold leading-tight tracking-[-0.02em]">
+              {feedTab === 'genre'
+                ? `No more ${filterLabel(settings.filter)} films match your current filters.`
+                : settings.tmdbKey
+                  ? 'Nothing new left in this stack right now.'
+                  : 'You’ve reached the end of the offline catalog.'}
+            </p>
+            <p className="text-[14px] text-mute">
+              {settings.tmdbKey
+                ? 'Try another genre, tap the Unicorn mix, or widen your subscriptions in Me.'
+                : 'Add a free TMDB key in Me → Keys for an unlimited live catalog.'}
+            </p>
+            <button
+              type="button"
+              className="btn btn-solid px-6"
+              onClick={() => onOpenMeSetup(settings.tmdbKey ? 'stream' : 'keys')}
+            >
+              {settings.tmdbKey ? 'Adjust subscriptions' : 'Add TMDB key'}
+            </button>
+          </div>
+        )}
+      </div>
 
       {undoVisible && canUndo && (
-        <div className="rise absolute inset-x-0 top-[60px] z-30 flex justify-center">
+        <div
+          className="rise absolute inset-x-0 z-30 flex justify-center"
+          style={{ top: feedTab === 'genre' ? '112px' : '60px' }}
+        >
           <button
+            type="button"
             id="feed-undo"
             onClick={onUndo}
             className="flex h-9 items-center gap-1.5 rounded-full border border-paper bg-ink px-4 font-mono text-[11px] uppercase tracking-[0.12em] text-paper active:scale-95"
@@ -500,13 +556,28 @@ export function Feed({ active, onKeys, onStream }: FeedProps) {
       {toast && (
         <div
           className="rise pointer-events-none absolute inset-x-0 z-30 flex justify-center"
-          style={{ top: undoVisible && canUndo ? '104px' : '60px' }}
+          style={{
+            top:
+              undoVisible && canUndo
+                ? feedTab === 'genre'
+                  ? '156px'
+                  : '104px'
+                : feedTab === 'genre'
+                  ? '112px'
+                  : '60px',
+          }}
         >
-          <span className="rounded-full border border-paper bg-ink px-4 py-2 font-mono text-[11px] uppercase tracking-[0.1em]">{toast}</span>
+          <span className="rounded-full border border-paper bg-ink px-4 py-2 font-mono text-[11px] uppercase tracking-[0.1em]">
+            {toast}
+          </span>
         </div>
       )}
 
-      <DetailsSheet movie={details?.movie ?? null} why={details ? details.aiReason ?? details.why : undefined} onClose={() => setDetails(null)} />
+      <DetailsSheet
+        movie={details?.movie ?? null}
+        why={details ? details.aiReason ?? details.why : undefined}
+        onClose={() => setDetails(null)}
+      />
     </div>
   );
 }

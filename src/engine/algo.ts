@@ -335,3 +335,115 @@ export function isVetoed(m: Movie, t: MergedTaste) {
     (!!m.director && t.vetoDirectors.has(m.director))
   );
 }
+
+/* ------------------------------------------------------------------ */
+/* Unicorn: predicted favorite 2-genre combos from user interactions   */
+/* ------------------------------------------------------------------ */
+
+export interface PredictedCombo {
+  ids: [number, number];
+  label: string;
+  affinity: number;
+  personalized: boolean;
+  reason: string;
+}
+
+/** Well-populated 2-genre intersections on TMDB so Unicorn never hits an empty niche. */
+const VIABLE_COMBOS: [number, number][] = [
+  [878, 53], // Sci-Fi + Thriller
+  [80, 53], // Crime + Thriller
+  [80, 35], // Crime + Comedy
+  [27, 9648], // Horror + Mystery
+  [27, 53], // Horror + Thriller
+  [27, 878], // Horror + Sci-Fi
+  [27, 35], // Horror + Comedy
+  [18, 53], // Drama + Thriller
+  [18, 80], // Drama + Crime
+  [9648, 53], // Mystery + Thriller
+  [878, 18], // Sci-Fi + Drama
+  [35, 18], // Comedy + Drama
+  [35, 10749], // Comedy + Romance
+  [18, 10749], // Drama + Romance
+  [28, 878], // Action + Sci-Fi
+  [28, 53], // Action + Thriller
+  [28, 80], // Action + Crime
+  [14, 12], // Fantasy + Adventure
+  [16, 12], // Animation + Adventure
+  [36, 18], // History + Drama
+];
+
+const pairKey = (a: number, b: number) => (a < b ? `${a}:${b}` : `${b}:${a}`);
+
+export function predictFavoriteCombos(
+  profile: TasteProfile,
+  positiveMovies: Movie[] = [],
+  limit = 4,
+): PredictedCombo[] {
+  const hasSignal = Object.keys(profile.genres).length > 0 || positiveMovies.length > 0;
+  if (!hasSignal) {
+    const starters: [number, number][] = [
+      [878, 53],
+      [80, 35],
+      [27, 9648],
+      [18, 80],
+    ];
+    return starters.slice(0, limit).map(([a, b]) => ({
+      ids: [a, b],
+      label: `${genreName(a)} × ${genreName(b)}`,
+      affinity: 88,
+      personalized: false,
+      reason: 'Starter mix · interacts & scrolls will personalize this',
+    }));
+  }
+
+  // Count actual 2-genre co-occurrences in liked/loved/saved movies
+  const co: Record<string, number> = {};
+  const observedPairs = new Map<string, [number, number]>();
+  for (const m of positiveMovies) {
+    const gs = m.genres.slice(0, 4);
+    for (let i = 0; i < gs.length; i++) {
+      for (let j = i + 1; j < gs.length; j++) {
+        const k = pairKey(gs[i], gs[j]);
+        co[k] = (co[k] ?? 0) + 1;
+        if (!observedPairs.has(k)) observedPairs.set(k, [gs[i], gs[j]]);
+      }
+    }
+  }
+
+  const candidateMap = new Map<string, [number, number]>();
+  for (const p of VIABLE_COMBOS) candidateMap.set(pairKey(p[0], p[1]), p);
+  for (const [k, p] of observedPairs) candidateMap.set(k, p);
+
+  const scored: Array<PredictedCombo & { raw: number }> = [];
+  for (const [k, [g1, g2]] of candidateMap) {
+    const w1 = profile.genres[String(g1)] ?? 0;
+    const w2 = profile.genres[String(g2)] ?? 0;
+    if (w1 <= -1.2 || w2 <= -1.2) continue;
+    const hits = co[k] ?? 0;
+    const raw =
+      squash(w1) * 0.95 +
+      squash(w2) * 0.95 +
+      (w1 > 0 && w2 > 0 ? 0.28 : 0) +
+      0.5 * Math.tanh(hits / 1.8);
+    const ordered: [number, number] = w2 > w1 ? [g2, g1] : [g1, g2];
+    const affinity = Math.round(Math.max(54, Math.min(99, 60 + 39 * Math.tanh(1.15 * raw))));
+    const reason =
+      hits >= 2
+        ? `Appeared together in ${hits} films you saved or liked`
+        : w1 > 0 && w2 > 0
+          ? `Fuses your top ${genreName(ordered[0])} + ${genreName(ordered[1])} signals`
+          : `Predicted bridge from your ${genreName(ordered[0])} affinity`;
+    scored.push({
+      ids: ordered,
+      label: `${genreName(ordered[0])} × ${genreName(ordered[1])}`,
+      affinity,
+      personalized: true,
+      reason,
+      raw,
+    });
+  }
+
+  scored.sort((a, b) => b.raw - a.raw);
+  return scored.slice(0, limit).map(({ raw: _raw, ...rest }) => rest);
+}
+
