@@ -408,14 +408,20 @@ export function Feed({ active, onSearch, onOpenMeSetup }: FeedProps) {
   /* ----------------------------- render ----------------------------- */
 
   return (
-    <div className="relative flex h-full flex-col">
-      {/* Top Bar: For You | Genre division + Search */}
-      <header className="relative z-20 shrink-0 border-b hairline bg-ink">
-        <div className="grid h-[52px] grid-cols-[1fr_auto_1fr] items-center px-4">
-          <span className="font-mono text-[11px] font-medium uppercase tracking-[0.24em] text-mute">Popcorn</span>
+    <div className="relative h-full w-full overflow-hidden bg-ink">
+      {/* Floating Reels-style Top Bar: For You | Genre division + Search */}
+      <header className="pointer-events-none absolute inset-x-0 top-0 z-20 px-3 pt-2.5">
+        <div className="grid h-10 grid-cols-[1fr_auto_1fr] items-center">
+          <div className="flex items-center">
+            {(aiBusy || loading) && queue.length > 0 && (
+              <span className="blink pointer-events-auto rounded-full border hairline bg-ink/85 px-2.5 py-1 font-mono text-[11px] uppercase tracking-[0.08em] text-mute">
+                {aiBusy ? 'AI vibe' : 'Loading'}
+              </span>
+            )}
+          </div>
 
           <div
-            className="flex items-center rounded-full border hairline p-0.5"
+            className="pointer-events-auto flex items-center rounded-full border hairline bg-ink/85 p-0.5"
             role="tablist"
             aria-label="Feed division"
           >
@@ -451,7 +457,7 @@ export function Feed({ active, onSearch, onOpenMeSetup }: FeedProps) {
               id="search-button"
               onClick={onSearch}
               aria-label="Search movies"
-              className="-mr-1.5 flex h-10 w-10 items-center justify-center rounded-full border border-transparent text-paper transition-colors hover:border-line active:scale-95"
+              className="pointer-events-auto flex h-10 w-10 items-center justify-center rounded-full border hairline bg-ink/85 text-paper transition-colors hover:border-paper active:scale-95"
             >
               <IconSearch width={18} height={18} />
             </button>
@@ -459,19 +465,13 @@ export function Feed({ active, onSearch, onOpenMeSetup }: FeedProps) {
         </div>
 
         {feedTab === 'genre' && (
-          <div className="border-t hairline px-4 py-2">
+          <div className="pointer-events-auto mt-2">
             <GenrePicker value={settings.filter} onChange={(filter) => updateSettings({ filter })} />
           </div>
         )}
       </header>
 
-      {(aiBusy || loading) && queue.length > 0 && (
-        <span className="blink pointer-events-none absolute right-4 top-[60px] z-20 border hairline bg-ink px-2 py-0.5 font-mono text-[11px] uppercase tracking-[0.1em] text-mute">
-          {aiBusy ? 'AI vibe check' : 'Curating'}
-        </span>
-      )}
-
-      <div ref={scroller} onScroll={onScroll} className="snap-feed min-h-0 flex-1" id="feed-scroller">
+      <div ref={scroller} onScroll={onScroll} className="snap-feed h-full w-full" id="feed-scroller">
         {queue.map((c, i) => {
           if (Math.abs(i - index) > RENDER_WINDOW) {
             return <div key={c.movie.id} className="snap-card h-full" />;
@@ -495,6 +495,8 @@ export function Feed({ active, onSearch, onOpenMeSetup }: FeedProps) {
               c={card}
               index={i}
               isCurrent={i === index}
+              feedActive={active}
+              detailsOpen={!!details}
               listState={lists.get(c.movie.id)}
               avail={avail}
               onSwipeHate={() => onSwipeCommit(card, i, 'hate')}
@@ -540,13 +542,13 @@ export function Feed({ active, onSearch, onOpenMeSetup }: FeedProps) {
       {undoVisible && canUndo && (
         <div
           className="rise absolute inset-x-0 z-30 flex justify-center"
-          style={{ top: feedTab === 'genre' ? '112px' : '60px' }}
+          style={{ top: feedTab === 'genre' ? '106px' : '60px' }}
         >
           <button
             type="button"
             id="feed-undo"
             onClick={onUndo}
-            className="flex h-9 items-center gap-1.5 rounded-full border border-paper bg-ink px-4 font-mono text-[11px] uppercase tracking-[0.12em] text-paper active:scale-95"
+            className="flex h-9 items-center gap-1.5 rounded-full border border-paper bg-ink/90 px-4 font-mono text-[11px] uppercase tracking-[0.12em] text-paper active:scale-95"
           >
             <IconUndo width={13} height={13} /> Undo
           </button>
@@ -560,14 +562,14 @@ export function Feed({ active, onSearch, onOpenMeSetup }: FeedProps) {
             top:
               undoVisible && canUndo
                 ? feedTab === 'genre'
-                  ? '156px'
+                  ? '150px'
                   : '104px'
                 : feedTab === 'genre'
-                  ? '112px'
+                  ? '106px'
                   : '60px',
           }}
         >
-          <span className="rounded-full border border-paper bg-ink px-4 py-2 font-mono text-[11px] uppercase tracking-[0.1em]">
+          <span className="rounded-full border border-paper bg-ink/90 px-4 py-2 font-mono text-[11px] uppercase tracking-[0.1em]">
             {toast}
           </span>
         </div>

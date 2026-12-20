@@ -178,8 +178,16 @@ export async function movieDetail(key: string, id: number): Promise<Movie> {
   const d = await tmdb<TmdbDetail>(key, `/movie/${id}`, {
     append_to_response: 'keywords,credits,watch/providers,videos',
   });
-  const trailers = (d.videos?.results ?? []).filter((v) => v.site === 'YouTube' && v.type === 'Trailer' && v.key);
-  const officialTrailer = trailers.find((v) => v.official) ?? trailers[0] ?? null;
+  const yt = (d.videos?.results ?? []).filter((v) => v.site === 'YouTube' && v.key);
+  const byType = (type: string) => {
+    const matches = yt.filter((v) => v.type === type);
+    return matches.find((v) => v.official) ?? matches[0] ?? null;
+  };
+  const clip = byType('Clip');
+  const teaser = byType('Teaser');
+  const officialTrailer = byType('Trailer');
+  const bestClip = clip ?? teaser ?? officialTrailer;
+  const clipKind: Movie['clipKind'] = clip ? 'clip' : teaser ? 'teaser' : officialTrailer ? 'trailer' : null;
 
   return {
     id: d.id,
@@ -200,5 +208,7 @@ export async function movieDetail(key: string, id: number): Promise<Movie> {
     detailed: true,
     watchProviders: parseWatchProviders(d['watch/providers']?.results),
     trailerKey: officialTrailer ? officialTrailer.key : null,
+    clipKey: bestClip ? bestClip.key : null,
+    clipKind,
   };
 }

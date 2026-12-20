@@ -147,3 +147,15 @@ export const IconUser = (p: SVGProps<SVGSVGElement>) => (
     <path d="M5 19.5c1-3.5 3.6-5.3 7-5.3s6 1.8 7 5.3" />
   </svg>
 );
+export const IconVolume = (p: SVGProps<SVGSVGElement>) => (
+  <svg {...base(p)}>
+    <path d="M5 9.5h3.5L13 5.5v13l-4.5-4H5z" />
+    <path d="M16.5 8.8a4.5 4.5 0 0 1 0 6.4M19 6.5a7.8 7.8 0 0 1 0 11" />
+  </svg>
+);
+export const IconVolumeOff = (p: SVGProps<SVGSVGElement>) => (
+  <svg {...base(p)}>
+    <path d="M5 9.5h3.5L13 5.5v13l-4.5-4H5z" />
+    <path d="M16.5 9.5l4.5 5M21 9.5l-4.5 5" />
+  </svg>
+);

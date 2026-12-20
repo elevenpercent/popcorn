@@ -26,6 +26,8 @@ export interface Movie {
   detailed: boolean;
   watchProviders?: Record<string, RegionProviders>;
   trailerKey?: string | null;
+  clipKey?: string | null;
+  clipKind?: 'clip' | 'teaser' | 'trailer' | null;
 }
 
 export type ExplicitAction = 'love' | 'save' | 'like' | 'skip' | 'hate';
