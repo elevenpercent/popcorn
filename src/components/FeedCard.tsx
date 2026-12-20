@@ -1,7 +1,8 @@
 import { memo, useEffect, useRef, useState } from 'react';
 import type { Candidate, ListName } from '../types';
 import type { AvailabilityBadge } from '../engine/availability';
-import { posterUrl } from '../api/tmdb';
+import { backdropUrl, posterUrl } from '../api/tmdb';
+import { loadYouTubeApi, type YTPlayer } from '../api/youtubePlayer';
 import { fmtRuntime } from './format';
 import { IconBookmark, IconHeart, IconInfo, IconVolume, IconVolumeOff } from './Icons';
 
@@ -41,6 +42,7 @@ function FeedCardBase({
   const m = c.movie;
   const why = c.aiReason ?? c.why;
   const posterSrc = posterUrl(m.posterPath, 'w780');
+  const stillSrc = backdropUrl(m.backdropPath, 'w1280') ?? posterSrc;
   const videoKey = m.clipKey ?? m.trailerKey ?? null;
   const startSec = m.clipKind === 'clip' ? 0 : 14;
 
@@ -55,10 +57,12 @@ function FeedCardBase({
   const [bmBump, setBmBump] = useState(0);
   const [soundToast, setSoundToast] = useState<string | null>(null);
 
-  // Instant clip playback on the active card (no banner delay)
-  const [clipLoaded, setClipLoaded] = useState(false);
+  // Official YouTube IFrame API controller (zero playlist= Next button, zero Play button flash)
+  const [clipVisible, setClipVisible] = useState(false);
   const [muted, setMuted] = useState(true);
-  const iframeRef = useRef<HTMLIFrameElement>(null);
+  const mountRef = useRef<HTMLDivElement>(null);
+  const playerRef = useRef<YTPlayer | null>(null);
+  const revealTimer = useRef<number | null>(null);
 
   const ptr = useRef<{
     id: number;
@@ -81,13 +85,14 @@ function FeedCardBase({
     setFlyDir(null);
     setPosterFailed(false);
     setPosterLoaded(false);
-    setClipLoaded(false);
+    setClipVisible(false);
     setMuted(true);
     setSoundToast(null);
     return () => {
       if (tapTimerRef.current) window.clearTimeout(tapTimerRef.current);
       if (flyTimer.current) window.clearTimeout(flyTimer.current);
       if (soundTimer.current) window.clearTimeout(soundTimer.current);
+      if (revealTimer.current) window.clearTimeout(revealTimer.current);
     };
   }, [m.id]);
 
@@ -102,24 +107,118 @@ function FeedCardBase({
   const clipActive = isCurrent && feedActive && !detailsOpen && !flyDir && !!videoKey;
 
   useEffect(() => {
-    if (!clipActive) {
-      setClipLoaded(false);
+    if (!clipActive || !videoKey) {
+      setClipVisible(false);
       setMuted(true);
+      if (revealTimer.current) window.clearTimeout(revealTimer.current);
+      if (playerRef.current) {
+        try {
+          playerRef.current.destroy();
+        } catch {
+          // ignore
+        }
+        playerRef.current = null;
+      }
+      if (mountRef.current) mountRef.current.innerHTML = '';
+      return;
     }
-  }, [clipActive]);
+
+    const reduced = typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (reduced) return;
+
+    let alive = true;
+
+    loadYouTubeApi().then((YT) => {
+      if (!alive || !YT || !mountRef.current) return;
+      mountRef.current.innerHTML = '';
+      const slot = document.createElement('div');
+      mountRef.current.appendChild(slot);
+
+      const player = new YT.Player(slot, {
+        host: 'https://www.youtube-nocookie.com',
+        videoId: videoKey,
+        width: '100%',
+        height: '100%',
+        playerVars: {
+          autoplay: 1,
+          mute: 1,
+          controls: 0,
+          rel: 0,
+          modestbranding: 1,
+          iv_load_policy: 3,
+          fs: 0,
+          disablekb: 1,
+          playsinline: 1,
+          start: startSec,
+          origin: window.location.origin,
+        },
+        events: {
+          onReady: (e) => {
+            if (!alive) return;
+            e.target.mute();
+            e.target.playVideo();
+          },
+          onStateChange: (e) => {
+            if (!alive) return;
+            if (e.data === YT.PlayerState.PLAYING) {
+              if (revealTimer.current) window.clearTimeout(revealTimer.current);
+              // Wait 320ms so YouTube's transient center icon fully clears before revealing video
+              revealTimer.current = window.setTimeout(() => {
+                if (alive) setClipVisible(true);
+              }, 320);
+            } else if (e.data === YT.PlayerState.ENDED) {
+              // Loop cleanly in JS without `playlist=` (which causes YouTube's Next button)
+              e.target.seekTo(startSec, true);
+              e.target.playVideo();
+            } else if (e.data === YT.PlayerState.PAUSED) {
+              if (revealTimer.current) window.clearTimeout(revealTimer.current);
+              setClipVisible(false);
+            }
+          },
+          onError: () => {
+            if (alive) setClipVisible(false);
+          },
+        },
+      });
+      playerRef.current = player;
+    });
+
+    return () => {
+      alive = false;
+      if (revealTimer.current) window.clearTimeout(revealTimer.current);
+      if (playerRef.current) {
+        try {
+          playerRef.current.destroy();
+        } catch {
+          // ignore
+        }
+        playerRef.current = null;
+      }
+      if (mountRef.current) mountRef.current.innerHTML = '';
+    };
+  }, [clipActive, videoKey, startSec]);
 
   const toggleMute = () => {
-    if (!clipActive) return;
+    const p = playerRef.current;
+    if (!clipActive || !p) return;
+    // If mobile autoplay was blocked, a tap unlocks playback first
+    if (!clipVisible) {
+      try {
+        p.mute();
+        p.playVideo();
+      } catch {
+        // ignore
+      }
+      return;
+    }
     const nextMuted = !muted;
     setMuted(nextMuted);
     setSoundToast(nextMuted ? 'Muted' : 'Sound on');
     if (soundTimer.current) window.clearTimeout(soundTimer.current);
     soundTimer.current = window.setTimeout(() => setSoundToast(null), 900);
     try {
-      iframeRef.current?.contentWindow?.postMessage(
-        JSON.stringify({ event: 'command', func: nextMuted ? 'mute' : 'unMute', args: '' }),
-        '*',
-      );
+      if (nextMuted) p.mute();
+      else p.unMute();
     } catch {
       // ignore
     }
@@ -131,7 +230,7 @@ function FeedCardBase({
   };
 
   const commitHorizontal = (dir: 'left' | 'right') => {
-    setClipLoaded(false);
+    setClipVisible(false);
     if (dir === 'right') triggerHeartBurst();
     const reduced = typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     const fire = () => {
@@ -238,7 +337,7 @@ function FeedCardBase({
     const dist = Math.hypot(deltaX, deltaY);
     const elapsed = performance.now() - p.startT;
 
-    // Single tap toggles clip sound (when playing); double-tap = Instagram Love heart burst
+    // Single tap toggles clip sound (or starts clip if iOS paused it); double-tap = Instagram Love heart burst
     if (p.axis === 'pending' && dist < 8 && elapsed < 360) {
       const now = performance.now();
       if (now - lastTapRef.current < 270) {
@@ -284,12 +383,6 @@ function FeedCardBase({
   const cardTransition =
     dx !== 0 && !flyDir ? 'none' : `transform ${FLY_MS}ms cubic-bezier(0.22, 1, 0.36, 1)`;
 
-  const origin = typeof window !== 'undefined' ? encodeURIComponent(window.location.origin) : '';
-  const clipSrc =
-    clipActive && videoKey
-      ? `https://www.youtube-nocookie.com/embed/${videoKey}?autoplay=1&mute=1&controls=0&rel=0&modestbranding=1&iv_load_policy=3&fs=0&disablekb=1&playsinline=1&loop=1&playlist=${videoKey}&start=${startSec}&enablejsapi=1&origin=${origin}`
-      : null;
-
   const metaBits = [`${c.score}%`, m.year ? String(m.year) : '', fmtRuntime(m.runtime)].filter(Boolean).join(' · ');
 
   return (
@@ -308,7 +401,7 @@ function FeedCardBase({
         style={{ transform: cardTransform, transition: cardTransition }}
         className="relative h-full w-full overflow-hidden bg-[#0a0a0a]"
       >
-        {/* Ambient backdrop (blurred when a clip exists; full crisp poster only when no video is available) */}
+        {/* Ambient blurred cinema backdrop */}
         <div className="absolute inset-0 overflow-hidden bg-[#0a0a0a]">
           {(!posterSrc || posterFailed || !posterLoaded) && !videoKey && (
             <div className="absolute inset-0 flex flex-col justify-center bg-[#141414] px-8 text-center">
@@ -334,18 +427,12 @@ function FeedCardBase({
           )}
         </div>
 
-        {/* Instant TikTok / IG Cinema Clip Window: centered widescreen frame with overscan cropping YouTube chrome */}
-        {clipSrc && (
+        {/* Centered 16:10 Cinema Clip Stage — widescreen film still dissolves straight into playing video with zero YouTube UI */}
+        {videoKey && (
           <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center">
             <div className="relative aspect-[16/10] w-full overflow-hidden bg-black">
-              <iframe
-                ref={iframeRef}
-                src={clipSrc}
-                title={`${m.title} clip`}
-                allow="autoplay; encrypted-media; picture-in-picture"
-                tabIndex={-1}
-                aria-hidden="true"
-                onLoad={() => setClipLoaded(true)}
+              <div
+                ref={mountRef}
                 style={{
                   position: 'absolute',
                   top: '-74px',
@@ -353,15 +440,24 @@ function FeedCardBase({
                   width: 'calc(100% + 48px)',
                   height: 'calc(100% + 148px)',
                 }}
-                className={`pointer-events-none border-0 transition-opacity duration-200 ${
-                  clipLoaded ? 'opacity-100' : 'opacity-0'
-                }`}
+                className="pointer-events-none"
               />
+              {stillSrc && (
+                <img
+                  src={stillSrc}
+                  alt=""
+                  aria-hidden="true"
+                  draggable={false}
+                  className={`pointer-events-none absolute inset-0 z-10 h-full w-full object-cover transition-opacity duration-300 ${
+                    clipVisible ? 'opacity-0' : 'opacity-100'
+                  }`}
+                />
+              )}
             </div>
           </div>
         )}
 
-        {/* Instagram-style soft edge scrims — keeps video clean while making white text effortless to read */}
+        {/* Instagram-style soft edge scrims */}
         <div aria-hidden="true" className="reels-top-scrim pointer-events-none absolute inset-x-0 top-0 z-10 h-28" />
         <div aria-hidden="true" className="reels-bottom-scrim pointer-events-none absolute inset-x-0 bottom-0 z-10 h-44" />
 
@@ -403,7 +499,7 @@ function FeedCardBase({
           </div>
         )}
 
-        {/* Compact Instagram Reels Bottom-Left Caption (2 tight lines — never crowds the screen) */}
+        {/* Compact Instagram Reels Bottom-Left Caption */}
         <div className="absolute bottom-4 left-4 right-[68px] z-20">
           <div className="flex items-center gap-2">
             <h2 className="truncate text-[18px] font-semibold leading-tight tracking-[-0.02em] text-white">
@@ -425,9 +521,9 @@ function FeedCardBase({
           <p className="mt-0.5 truncate text-[13px] text-white/70">{why}</p>
         </div>
 
-        {/* Exact Instagram Reels Right Rail: Sound (when clip active) · Heart (Loved) · Bookmark (Watch Later) · Info */}
+        {/* Exact Instagram Reels Right Rail: Sound (when clip playing) · Heart (Loved) · Bookmark (Watch Later) · Info */}
         <div className="absolute bottom-4 right-2.5 z-20 flex flex-col items-center gap-4">
-          {clipActive && (
+          {clipVisible && (
             <button
               type="button"
               id={isCurrent ? 'btn-sound' : undefined}

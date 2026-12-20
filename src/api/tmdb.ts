@@ -7,6 +7,9 @@ export const IMG = 'https://image.tmdb.org/t/p';
 export const posterUrl = (path: string | null, size: 'w92' | 'w185' | 'w342' | 'w780' = 'w780') =>
   path ? `${IMG}/${size}${path}` : null;
 
+export const backdropUrl = (path: string | null | undefined, size: 'w780' | 'w1280' = 'w1280') =>
+  path ? `${IMG}/${size}${path}` : null;
+
 /** Base filters applied to every discovery query. */
 export const BASE_FILTERS = {
   with_original_language: 'en',
@@ -20,6 +23,7 @@ export interface TmdbListItem {
   title: string;
   release_date?: string;
   poster_path: string | null;
+  backdrop_path?: string | null;
   overview: string;
   genre_ids: number[];
   vote_average: number;
@@ -69,6 +73,7 @@ export function fromListItem(r: TmdbListItem): Movie {
     year: r.release_date ? Number(r.release_date.slice(0, 4)) : 0,
     runtime: null,
     posterPath: r.poster_path,
+    backdropPath: r.backdrop_path ?? null,
     overview: r.overview,
     genres: r.genre_ids ?? [],
     keywords: [],
@@ -163,6 +168,7 @@ interface TmdbDetail {
   release_date?: string;
   runtime: number | null;
   poster_path: string | null;
+  backdrop_path?: string | null;
   overview: string;
   genres: { id: number; name: string }[];
   vote_average: number;
@@ -195,6 +201,7 @@ export async function movieDetail(key: string, id: number): Promise<Movie> {
     year: d.release_date ? Number(d.release_date.slice(0, 4)) : 0,
     runtime: d.runtime,
     posterPath: d.poster_path,
+    backdropPath: d.backdrop_path ?? null,
     overview: d.overview,
     genres: d.genres.map((g) => g.id),
     keywords: (d.keywords?.keywords ?? []).slice(0, 12).map((k) => ({ id: k.id, name: k.name.toLowerCase() })),

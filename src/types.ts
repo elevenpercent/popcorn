@@ -15,6 +15,7 @@ export interface Movie {
   year: number;
   runtime: number | null;
   posterPath: string | null;
+  backdropPath?: string | null;
   overview: string;
   genres: number[];
   keywords: Keyword[];
