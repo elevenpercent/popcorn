@@ -8,19 +8,50 @@ import { EXACT_PROVIDERS, countryName } from '../data/providers';
 import { Poster } from '../components/Poster';
 import { DetailsSheet } from '../components/DetailsSheet';
 import { fmtRuntime } from '../components/format';
-import { IconClose, IconGlobe, IconHeart, IconKey, IconRoom, IconThumb, IconUnicorn } from '../components/Icons';
+import { IconClose, IconGlobe, IconHeart, IconRoom, IconSettings, IconThumb, IconUnicorn } from '../components/Icons';
 
 type SectionTab = 'watch' | 'taste' | 'rated';
 const PROVIDER_BY_ID = new Map(EXACT_PROVIDERS.map((p) => [p.id, p]));
 
+/** Compute a concise psychological cinema archetype from the user's live TasteProfile. */
+function computeArchetype(profile: TasteProfile): { name: string; subtitle: string } | null {
+  if (profile.explicitCount < 2) return null;
+  const topG = topTags(profile.genres, 2).map(([k]) => Number(k));
+  const topDec = topTags(profile.decades, 1)[0]?.[0];
+  const primary = topG[0];
+  const secondary = topG[1];
+
+  const has = (id: number) => primary === id || secondary === id;
+  let name = 'Curious Cinephile';
+  if (has(80) && has(53)) name = 'Nocturnal Neo-Noir';
+  else if (has(878) && has(53)) name = 'High-Tension Cerebral';
+  else if (has(27) && (has(9648) || has(53))) name = 'Atmospheric Dread';
+  else if (has(35) && has(18)) name = 'Bittersweet Humanist';
+  else if (has(80) && has(18)) name = 'Prestige Crime Drama';
+  else if (has(28) && has(878)) name = 'Kinetic Sci-Fi';
+  else if (has(35) && has(10749)) name = 'Sharp Modern Rom-Com';
+  else if (primary === 27) name = 'Midnight Horror Purist';
+  else if (primary === 878) name = 'Speculative Futurist';
+  else if (primary === 53) name = 'Slow-Burn Tension Seeker';
+  else if (primary === 35) name = 'Wit & Chaos Seeker';
+  else if (primary === 18) name = 'Character-Driven Auteur';
+  else if (primary === 80) name = 'Underworld Realist';
+  else if (primary === 28) name = 'Pure Adrenaline';
+
+  const sessTop = topTags(profile.session?.genres, 1)[0];
+  const sessFresh = profile.session ? Date.now() - profile.session.updatedAt < 45 * 60 * 1000 : false;
+  const moodBit = sessFresh && sessTop ? `Tonight’s pull: ${genreName(Number(sessTop[0]))}` : null;
+  const eraBit = topDec && topDec !== 'unknown' ? `Drawn to ${topDec} cinema` : null;
+  const subtitle = [moodBit, eraBit].filter(Boolean).join(' · ') || 'Calibrating from your live behavior';
+  return { name, subtitle };
+}
+
 export function Taste({
-  onStream,
-  onKeys,
+  onSettings,
   onOpenRoom,
 }: {
   streamLabel: string;
-  onStream: () => void;
-  onKeys: () => void;
+  onSettings: () => void;
   onOpenRoom: () => void;
 }) {
   const { lists, moviesIn, profile, settings } = useApp();
@@ -37,24 +68,34 @@ export function Taste({
   }, [lists]);
 
   const lovedMovies = useMemo(() => [...moviesIn('loved'), ...moviesIn('liked')], [moviesIn]);
-  const watchedMovies = useMemo(() => [...moviesIn('watched'), ...moviesIn('meh')], [moviesIn]);
+  // If you loved/liked/rated a movie, you watched it
+  const watchedMovies = useMemo(() => {
+    const seen = new Map<number, Movie>();
+    for (const m of [...moviesIn('watched'), ...moviesIn('loved'), ...moviesIn('liked'), ...moviesIn('meh'), ...moviesIn('hated')]) {
+      seen.set(m.id, m);
+    }
+    return Array.from(seen.values());
+  }, [moviesIn]);
   const hatedMovies = useMemo(() => moviesIn('hated'), [moviesIn]);
 
   return (
     <div className="flex h-full flex-col bg-ink text-paper">
-      {/* Minimal header */}
-      <header className="flex h-[52px] shrink-0 items-center justify-between px-5">
+      {/* Minimal header with Settings gear icon */}
+      <header
+        className="flex shrink-0 items-center justify-between px-5 pb-2.5"
+        style={{ paddingTop: 'max(10px, env(safe-area-inset-top, 0px))' }}
+      >
         <h1 className="text-[19px] font-semibold tracking-[-0.02em] text-paper">
           {settings.displayName || 'Me'}
         </h1>
         <button
           type="button"
-          id="keys-button"
-          onClick={onKeys}
-          aria-label="Keys and backup"
+          id="settings-button"
+          onClick={onSettings}
+          aria-label="Settings"
           className="-mr-2 flex h-10 w-10 items-center justify-center rounded-full text-paper transition-colors hover:bg-surface active:scale-95"
         >
-          <IconKey width={19} height={19} />
+          <IconSettings width={20} height={20} />
         </button>
       </header>
 
@@ -97,7 +138,7 @@ export function Taste({
         {section === 'taste' && (
           <TasteMinimal
             profile={profile}
-            onStream={onStream}
+            onSettings={onSettings}
             onOpenRoom={onOpenRoom}
           />
         )}
@@ -204,14 +245,20 @@ function ListPane({
     return (
       <div className="flex flex-col items-center justify-center rounded-[18px] bg-surface px-8 py-14 text-center">
         <p className="text-[15px] font-medium text-paper">
-          {list === 'watch' ? 'Nothing saved yet' : list === 'hated' ? 'No hated movies' : 'No loved movies yet'}
+          {list === 'watch'
+            ? 'Nothing saved yet'
+            : list === 'hated'
+              ? 'No hated movies'
+              : list === 'watched'
+                ? 'No watched movies yet'
+                : 'No loved movies yet'}
         </p>
         <p className="mt-1 text-[13px] text-mute">
           {list === 'watch'
             ? 'Tap the bookmark on any movie in Home to save it here.'
             : list === 'hated'
               ? 'Swipe left on movies you dislike.'
-              : 'Swipe right or double-tap any movie you love.'}
+              : 'Swipe right or tap the eye on movies you’ve seen.'}
         </p>
       </div>
     );
@@ -317,14 +364,14 @@ function ListPane({
 
 function TasteMinimal({
   profile,
-  onStream,
+  onSettings,
   onOpenRoom,
 }: {
   profile: TasteProfile;
-  onStream: () => void;
+  onSettings: () => void;
   onOpenRoom: () => void;
 }) {
-  const { settings, moviesIn } = useApp();
+  const { settings, moviesIn, interactionTotal } = useApp();
   const s = settings.streaming;
 
   const subLabels = useMemo(() => {
@@ -337,6 +384,7 @@ function TasteMinimal({
     () => [...moviesIn('loved'), ...moviesIn('liked'), ...moviesIn('watch')],
     [moviesIn],
   );
+  const archetype = useMemo(() => computeArchetype(profile), [profile]);
   const topCombo = useMemo(() => predictFavoriteCombos(profile, positiveMovies, 1)[0], [profile, positiveMovies]);
   const topGenres = useMemo(() => topTags(profile.genres, 5).map(([k]) => genreName(Number(k))), [profile.genres]);
   const topVibes = useMemo(() => topTags(profile.keywords, 6).map(([k]) => k), [profile.keywords]);
@@ -344,29 +392,46 @@ function TasteMinimal({
 
   return (
     <div className="rise space-y-3">
-      {/* Subscriptions & Region — single clean card */}
+      {/* Psychological Taste Archetype — dynamic identity readout */}
+      {archetype && (
+        <div className="rounded-[18px] bg-paper p-4 text-surface">
+          <div className="flex items-center justify-between text-[12px] text-surface/65">
+            <span>Your taste profile</span>
+            <span className="tabular-nums">{interactionTotal} signals</span>
+          </div>
+          <p className="mt-1 text-[20px] font-semibold tracking-[-0.025em]">{archetype.name}</p>
+          <p className="mt-0.5 text-[13px] text-surface/75">{archetype.subtitle}</p>
+        </div>
+      )}
+
+      {/* Watch setup summary — taps straight into Settings */}
       <button
         type="button"
         id="me-edit-subs"
-        onClick={onStream}
+        onClick={onSettings}
         className="flex w-full items-center justify-between gap-3 rounded-[18px] bg-surface p-4 text-left transition-transform active:scale-[0.99]"
       >
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-1.5 text-[12px] font-medium text-mute">
             <IconGlobe width={14} height={14} />
             <span>
-              {countryName(s.country)}
-              {s.vpnEnabled ? ' · VPN on' : ''}
+              {s.mode === 'any' && s.setupComplete
+                ? 'Poof mode'
+                : `${countryName(s.country)}${s.vpnEnabled ? ' · VPN on' : ''}`}
             </span>
           </div>
           <p className="mt-1 truncate text-[15px] font-medium text-paper">
-            {subLabels.length && s.mode !== 'any' ? subLabels.join(', ') : 'All streaming services'}
+            {s.mode === 'any' && s.setupComplete
+              ? 'Finding your own way to watch'
+              : subLabels.length
+                ? subLabels.join(', ')
+                : 'All streaming services'}
           </p>
         </div>
-        <span className="shrink-0 rounded-full bg-ink px-3 py-1.5 text-[12px] font-medium text-paper">Edit</span>
+        <span className="shrink-0 rounded-full bg-ink px-3 py-1.5 text-[12px] font-medium text-paper">Settings</span>
       </button>
 
-      {/* Unicorn Predicted Combo — single clean card */}
+      {/* Unicorn Predicted Combo */}
       {topCombo && (
         <div className="rounded-[18px] bg-surface p-4">
           <div className="flex items-center justify-between gap-2">
@@ -380,8 +445,8 @@ function TasteMinimal({
         </div>
       )}
 
-      {/* Taste DNA pills — airy, zero clutter */}
-      <div className="space-y-3.5 rounded-[18px] bg-surface p-4">
+      {/* Taste DNA pills */}
+      <div className="space-y-3 rounded-[18px] bg-surface p-4">
         <div className="flex items-baseline justify-between">
           <h2 className="text-[14px] font-semibold text-paper">Taste DNA</h2>
           <span className="text-[12px] tabular-nums text-mute">{profile.explicitCount} rated</span>
@@ -416,7 +481,7 @@ function TasteMinimal({
         )}
       </div>
 
-      {/* Group Room — clean single action button */}
+      {/* Group Room — Pass the Phone */}
       <button
         type="button"
         id="me-open-room"

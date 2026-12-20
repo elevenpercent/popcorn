@@ -114,6 +114,7 @@ export interface StreamingConfig {
   vpnCountries: string[];
   services: string[]; // IDs from EXACT_PROVIDERS
   matchChannelEquivalents: boolean; // e.g. owning 'max' also matches 'HBO Max Amazon Channel' (1825)
+  allowRentBuy?: boolean; // okay with paying to rent/buy on YouTube, Prime, Apple, etc.
   customProviders: CustomProviderPick[];
 }
 
@@ -125,6 +126,7 @@ export interface Settings {
   supabaseUrl: string;
   supabaseAnonKey: string;
   displayName: string;
+  theme?: 'light' | 'dark';
   filter: GenreFilter;
   streaming: StreamingConfig;
 }
@@ -146,6 +148,7 @@ export const DEFAULT_STREAMING: StreamingConfig = {
   vpnCountries: ['US', 'GB', 'CA', 'AU', 'JP'],
   services: [],
   matchChannelEquivalents: true,
+  allowRentBuy: false,
   customProviders: [],
 };
 
@@ -157,6 +160,7 @@ export const DEFAULT_SETTINGS: Settings = {
   supabaseUrl: '',
   supabaseAnonKey: '',
   displayName: '',
+  theme: 'light',
   filter: { kind: 'single', ids: [27] },
   streaming: DEFAULT_STREAMING,
 };

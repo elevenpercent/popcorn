@@ -29,7 +29,12 @@ export function Sheet({ open, onClose, title, children, id }: { open: boolean; o
             <IconClose width={18} height={18} />
           </button>
         </div>
-        <div className="no-scrollbar overflow-y-auto overscroll-contain px-5 pb-6">{children}</div>
+        <div
+          className="no-scrollbar min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 pb-6"
+          style={{ touchAction: 'pan-y', WebkitOverflowScrolling: 'touch' }}
+        >
+          {children}
+        </div>
       </div>
     </div>
   );

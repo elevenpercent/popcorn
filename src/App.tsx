@@ -3,8 +3,7 @@ import { useApp } from './state/AppContext';
 import { hasActiveProviderFilter } from './engine/availability';
 import { BottomSlider, type MainTab } from './components/Chrome';
 import { IconBack } from './components/Icons';
-import { KeysDrawer } from './components/KeysDrawer';
-import { StreamSetupSheet } from './components/StreamSetupSheet';
+import { SettingsSheet } from './components/SettingsSheet';
 import { SearchSheet } from './components/SearchSheet';
 import { Feed } from './views/Feed';
 import { Taste } from './views/Taste';
@@ -14,17 +13,24 @@ export default function App() {
   const { ready, settings, moviesIn } = useApp();
   const [tab, setTab] = useState<MainTab>('home');
   const [roomOpen, setRoomOpen] = useState(false);
-  const [keysOpen, setKeysOpen] = useState(false);
-  const [streamOpen, setStreamOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const didAutoPrompt = useRef(false);
 
-  // First-run onboarding: ask Country, VPN, and Exact Providers (or "Don't worry")
+  // Sync light/dark theme attribute on <html>
+  useEffect(() => {
+    const theme = settings.theme === 'dark' ? 'dark' : 'light';
+    document.documentElement.dataset.theme = theme;
+    const meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) meta.setAttribute('content', theme === 'dark' ? '#0A0A0A' : '#EFEFEF');
+  }, [settings.theme]);
+
+  // First-run onboarding: open Settings once so user can pick Legitimate or Poof
   useEffect(() => {
     if (!ready || didAutoPrompt.current) return;
     didAutoPrompt.current = true;
     if (!settings.streaming.setupComplete) {
-      setStreamOpen(true);
+      setSettingsOpen(true);
     }
   }, [ready, settings.streaming.setupComplete]);
 
@@ -37,49 +43,45 @@ export default function App() {
   const savedCount = moviesIn('watch').length;
 
   return (
-    <div
-      className="mx-auto flex h-[100dvh] w-full max-w-md flex-col overflow-hidden bg-ink text-paper md:border-x md:hairline"
-      style={{ paddingTop: 'var(--sat)' }}
-    >
+    <div className="mx-auto flex h-[100dvh] w-full max-w-md flex-col overflow-hidden bg-ink text-paper md:border-x md:hairline">
       <main className="relative min-h-0 flex-1 overflow-hidden">
         <div className={tab === 'home' ? 'h-full' : 'hidden'}>
           <Feed
             active={tab === 'home'}
             onSearch={() => setSearchOpen(true)}
-            onOpenMeSetup={(target) => {
-              if (target === 'stream') setStreamOpen(true);
-              else setKeysOpen(true);
-            }}
+            onOpenMeSetup={() => setSettingsOpen(true)}
           />
         </div>
 
         {tab === 'me' && !roomOpen && (
           <Taste
             streamLabel={streamLabel}
-            onStream={() => setStreamOpen(true)}
-            onKeys={() => setKeysOpen(true)}
+            onSettings={() => setSettingsOpen(true)}
             onOpenRoom={() => setRoomOpen(true)}
           />
         )}
 
         <div className={tab === 'me' && roomOpen ? 'flex h-full flex-col' : 'hidden'}>
-          <header className="flex h-[52px] shrink-0 items-center justify-between border-b hairline bg-ink px-4">
+          <header
+            className="flex shrink-0 items-center justify-between border-b hairline bg-ink px-4 pb-2.5"
+            style={{ paddingTop: 'max(10px, env(safe-area-inset-top, 0px))' }}
+          >
             <button
               type="button"
               id="room-back-me"
               onClick={() => setRoomOpen(false)}
-              className="-ml-2 flex h-9 items-center gap-1 rounded-full px-2 font-mono text-[11px] uppercase tracking-[0.1em] text-paper transition-colors hover:text-mute"
+              className="-ml-2 flex h-9 items-center gap-1 rounded-full px-2 text-[13px] font-medium text-paper transition-colors hover:text-mute"
             >
               <IconBack width={16} height={16} />
               <span>Me</span>
             </button>
-            <h1 className="font-mono text-[12px] font-medium uppercase tracking-[0.22em] text-paper">Group Room</h1>
+            <h1 className="text-[15px] font-semibold tracking-[-0.015em] text-paper">Watch with Friends</h1>
             <span className="w-12" aria-hidden="true" />
           </header>
           <div className="min-h-0 flex-1">
             <Room
-              onKeys={() => setKeysOpen(true)}
-              onStream={() => setStreamOpen(true)}
+              onKeys={() => setSettingsOpen(true)}
+              onStream={() => setSettingsOpen(true)}
               streamLabel={streamLabel}
             />
           </div>
@@ -97,8 +99,7 @@ export default function App() {
         }}
       />
 
-      <KeysDrawer open={keysOpen} onClose={() => setKeysOpen(false)} onOpenStream={() => setStreamOpen(true)} />
-      <StreamSetupSheet open={streamOpen} onClose={() => setStreamOpen(false)} />
+      <SettingsSheet open={settingsOpen} onClose={() => setSettingsOpen(false)} />
       <SearchSheet open={searchOpen} onClose={() => setSearchOpen(false)} />
     </div>
   );

@@ -195,7 +195,6 @@ export const SwipeDeck = forwardRef<SwipeDeckHandle, SwipeDeckProps>(function Sw
     const g = previewGesture(dx, dy, allowUp);
     if (g.committed && !p.crossed) {
       p.crossed = true;
-      if (navigator.vibrate) navigator.vibrate(6);
     } else if (!g.committed && p.crossed) {
       p.crossed = false;
     }

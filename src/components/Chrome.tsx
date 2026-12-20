@@ -3,7 +3,8 @@ import { IconHome, IconUser } from './Icons';
 export type MainTab = 'home' | 'me';
 
 /**
- * Clean light-grey bottom slider: Home (left) ↔ Me (right).
+ * Compact bottom navigation bar: Home (left) ↔ Me (right).
+ * Hugs the bottom edge tightly with zero wasted blank space beneath the pill.
  */
 export function BottomSlider({
   tab,
@@ -16,17 +17,17 @@ export function BottomSlider({
 }) {
   return (
     <nav
-      className="shrink-0 border-t hairline bg-ink px-4 pt-2 pb-2"
-      style={{ paddingBottom: 'calc(var(--sab) + 8px)' }}
+      className="shrink-0 border-t hairline bg-ink px-4 pt-1.5"
+      style={{ paddingBottom: 'max(6px, env(safe-area-inset-bottom, 0px))' }}
       aria-label="Primary"
     >
-      <div className="relative mx-auto grid h-11 max-w-[248px] grid-cols-2 rounded-full bg-surface p-1">
+      <div className="relative mx-auto grid h-10 max-w-[236px] grid-cols-2 rounded-full bg-surface p-0.5">
         <span
           aria-hidden="true"
           style={{
             transform: tab === 'home' ? 'translateX(0%)' : 'translateX(100%)',
           }}
-          className="pointer-events-none absolute inset-y-1 left-1 w-[calc(50%-4px)] rounded-full bg-paper transition-transform duration-200 ease-out"
+          className="pointer-events-none absolute inset-y-0.5 left-0.5 w-[calc(50%-2px)] rounded-full bg-paper transition-transform duration-200 ease-out"
         />
 
         <button
@@ -38,7 +39,7 @@ export function BottomSlider({
             tab === 'home' ? 'text-surface' : 'text-mute hover:text-paper'
           }`}
         >
-          <IconHome width={16} height={16} strokeWidth={tab === 'home' ? 2 : 1.6} />
+          <IconHome width={15} height={15} strokeWidth={tab === 'home' ? 2 : 1.6} />
           <span>Home</span>
         </button>
 
@@ -51,10 +52,10 @@ export function BottomSlider({
             tab === 'me' ? 'text-surface' : 'text-mute hover:text-paper'
           }`}
         >
-          <IconUser width={16} height={16} strokeWidth={tab === 'me' ? 2 : 1.6} />
+          <IconUser width={15} height={15} strokeWidth={tab === 'me' ? 2 : 1.6} />
           <span>Me</span>
           {savedCount > 0 && (
-            <span className={`text-[12px] tabular-nums ${tab === 'me' ? 'text-surface/75' : 'text-mute'}`}>
+            <span className={`text-[11px] tabular-nums ${tab === 'me' ? 'text-surface/75' : 'text-mute'}`}>
               {savedCount}
             </span>
           )}

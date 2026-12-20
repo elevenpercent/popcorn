@@ -441,7 +441,10 @@ export function Feed({ active, onSearch, onOpenMeSetup }: FeedProps) {
   return (
     <div className="relative h-full w-full overflow-hidden bg-[#0a0a0a]">
       {/* Exact Instagram Reels floating top bar: For You | Genre + Search */}
-      <header className="pointer-events-none absolute inset-x-0 top-0 z-20 px-4 pt-3">
+      <header
+        className="pointer-events-none absolute inset-x-0 top-0 z-20 px-4"
+        style={{ paddingTop: 'max(8px, env(safe-area-inset-top, 0px))' }}
+      >
         <div className="grid h-10 grid-cols-[1fr_auto_1fr] items-center">
           <div className="flex items-center">
             {(aiBusy || loading) && queue.length > 0 && (
@@ -556,21 +559,17 @@ export function Feed({ active, onSearch, onOpenMeSetup }: FeedProps) {
         {exhausted && (
           <div className="snap-card flex h-full flex-col items-center justify-center gap-4 px-10 text-center">
             <p className="text-[20px] font-semibold tracking-[-0.02em] text-white">
-              {feedTab === 'genre'
-                ? `No more ${filterLabel(settings.filter)} films`
-                : 'You’re all caught up'}
+              {feedTab === 'genre' ? `No more ${filterLabel(settings.filter)} films` : 'You’re all caught up'}
             </p>
             <p className="text-[14px] text-white/65">
-              {settings.tmdbKey
-                ? 'Try another genre or adjust your subscriptions in Me.'
-                : 'Add a free TMDB key in Me to unlock the full catalog.'}
+              Try another genre or widen your watch preferences in Settings.
             </p>
             <button
               type="button"
               className="rounded-full bg-white px-5 py-2.5 text-[13px] font-medium text-[#111111]"
-              onClick={() => onOpenMeSetup(settings.tmdbKey ? 'stream' : 'keys')}
+              onClick={() => onOpenMeSetup('stream')}
             >
-              {settings.tmdbKey ? 'Adjust subscriptions' : 'Add TMDB key'}
+              Open Settings
             </button>
           </div>
         )}

@@ -384,7 +384,6 @@ export function Room({ onKeys, onStream, streamLabel }: RoomProps) {
         [voter]: { ...(votes[voter] ?? {}), [card.movie.id]: yes },
       };
       setVotes(nextVotes);
-      if (navigator.vibrate) navigator.vibrate(yes ? 14 : 8);
 
       if (mode === 'live') {
         roomRef.current?.vote(card.movie.id, yes);
@@ -528,33 +527,6 @@ export function Room({ onKeys, onStream, streamLabel }: RoomProps) {
       {/* ------------------------- SETUP ------------------------- */}
       {phase === 'setup' && (
         <div className="no-scrollbar min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pb-8 pt-4">
-          <div className="mb-5 grid grid-cols-2 rounded-full border hairline p-0.5" role="tablist" aria-label="Room mode">
-            <button
-              id="room-mode-local"
-              role="tab"
-              aria-selected={mode === 'local'}
-              onClick={() => {
-                setMode('local');
-                setErrorMsg('');
-              }}
-              className={`h-9 rounded-full font-mono text-[11px] uppercase tracking-[0.08em] transition-colors ${mode === 'local' ? 'bg-paper text-ink' : 'text-mute hover:text-paper'}`}
-            >
-              Pass the Phone
-            </button>
-            <button
-              id="room-mode-live"
-              role="tab"
-              aria-selected={mode === 'live'}
-              onClick={() => {
-                setMode('live');
-                setErrorMsg('');
-              }}
-              className={`h-9 rounded-full font-mono text-[11px] uppercase tracking-[0.08em] transition-colors ${mode === 'live' ? 'bg-paper text-ink' : 'text-mute hover:text-paper'}`}
-            >
-              Live Room
-            </button>
-          </div>
-
           {mode === 'local' ? (
             <div className="rise space-y-5">
               {/* 4-letter Room Code */}

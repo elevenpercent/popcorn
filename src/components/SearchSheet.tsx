@@ -49,24 +49,19 @@ export function SearchSheet({ open, onClose }: { open: boolean; onClose: () => v
 
   return (
     <>
-      <Sheet open={open} onClose={onClose} title="Search Films" id="search-sheet">
+      <Sheet open={open} onClose={onClose} title="Search" id="search-sheet">
         <div className="space-y-4">
           <input
             id="search-input"
             className="field"
             autoFocus
             value={query}
-            placeholder="Search any movie to check apps & rate…"
+            placeholder="Search movies…"
             onChange={(e) => setQuery(e.target.value)}
           />
-          {loading && <p className="blink text-center font-mono text-[12px] uppercase tracking-[0.14em] text-mute">Searching…</p>}
+          {loading && <p className="blink text-center text-[13px] text-mute">Searching…</p>}
           {!loading && query.trim() && results.length === 0 && (
-            <p className="py-8 text-center font-mono text-[12px] uppercase tracking-[0.14em] text-mute">No matches</p>
-          )}
-          {!query.trim() && (
-            <p className="py-6 text-center text-[13px] leading-relaxed text-mute">
-              Check exact Prime / Apple / VPN availability or rate classics to train Taste DNA.
-            </p>
+            <p className="py-8 text-center text-[13px] text-mute">No matches</p>
           )}
           <ul className="divide-y divide-line">
             {results.map((m) => {
