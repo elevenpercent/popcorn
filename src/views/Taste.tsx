@@ -7,22 +7,13 @@ import { genreName } from '../data/genres';
 import { EXACT_PROVIDERS, countryName } from '../data/providers';
 import { Poster } from '../components/Poster';
 import { DetailsSheet } from '../components/DetailsSheet';
-import { metaLine } from '../components/format';
+import { fmtRuntime } from '../components/format';
 import { IconClose, IconGlobe, IconHeart, IconKey, IconRoom, IconThumb, IconUnicorn } from '../components/Icons';
 
-type Sub = 'dna' | 'watch' | 'loved' | 'liked' | 'hated';
-const SUBS: { id: Sub; label: string }[] = [
-  { id: 'dna', label: 'Taste' },
-  { id: 'watch', label: 'Later' },
-  { id: 'loved', label: 'Loved' },
-  { id: 'liked', label: 'Liked' },
-  { id: 'hated', label: 'Hated' },
-];
-
+type SectionTab = 'watch' | 'taste' | 'rated';
 const PROVIDER_BY_ID = new Map(EXACT_PROVIDERS.map((p) => [p.id, p]));
 
 export function Taste({
-  streamLabel,
   onStream,
   onKeys,
   onOpenRoom,
@@ -33,91 +24,117 @@ export function Taste({
   onOpenRoom: () => void;
 }) {
   const { lists, moviesIn, profile, settings } = useApp();
-  const [sub, setSub] = useState<Sub>('dna');
+  const [section, setSection] = useState<SectionTab>('watch');
+  const [ratedSub, setRatedSub] = useState<'loved' | 'hated'>('loved');
   const [details, setDetails] = useState<Movie | null>(null);
 
-  const counts = useMemo(() => {
-    const c: Record<string, number> = {};
-    lists.forEach((l) => (c[l] = (c[l] ?? 0) + 1));
-    return c;
+  const watchCount = useMemo(() => {
+    let n = 0;
+    lists.forEach((l) => {
+      if (l === 'watch') n++;
+    });
+    return n;
   }, [lists]);
 
+  const lovedMovies = useMemo(() => [...moviesIn('loved'), ...moviesIn('liked')], [moviesIn]);
+  const hatedMovies = useMemo(() => moviesIn('hated'), [moviesIn]);
+
   return (
-    <div className="flex h-full flex-col">
-      {/* Me top header */}
-      <header className="flex h-[52px] shrink-0 items-center justify-between gap-2 border-b hairline bg-ink px-4">
-        <h1 className="truncate font-mono text-[12px] font-medium uppercase tracking-[0.22em] text-paper">
-          {settings.displayName ? `Me · ${settings.displayName}` : 'Me'}
+    <div className="flex h-full flex-col bg-ink text-paper">
+      {/* Minimal header */}
+      <header className="flex h-[52px] shrink-0 items-center justify-between px-5">
+        <h1 className="text-[19px] font-semibold tracking-[-0.02em] text-paper">
+          {settings.displayName || 'Me'}
         </h1>
-        <div className="-mr-1.5 flex shrink-0 items-center gap-1.5">
-          <button
-            type="button"
-            id="open-room-btn"
-            onClick={onOpenRoom}
-            className="flex h-9 items-center gap-1.5 rounded-full border hairline px-3 font-mono text-[11px] uppercase tracking-[0.08em] text-paper transition-colors hover:border-paper active:scale-95"
-          >
-            <IconRoom width={14} height={14} />
-            <span>Room</span>
-          </button>
-          <button
-            type="button"
-            id="stream-pill"
-            onClick={onStream}
-            aria-label="Country, VPN and streaming subscriptions"
-            className="flex h-9 items-center gap-1.5 rounded-full border hairline px-3 font-mono text-[11px] uppercase tracking-[0.08em] text-paper transition-colors hover:border-paper active:scale-95"
-          >
-            <IconGlobe width={13} height={13} />
-            <span>{streamLabel}</span>
-          </button>
-          <button
-            type="button"
-            id="keys-button"
-            onClick={onKeys}
-            aria-label="API keys and backup"
-            className="flex h-10 w-10 items-center justify-center rounded-full border border-transparent text-paper transition-colors hover:border-line active:scale-95"
-          >
-            <IconKey width={18} height={18} />
-          </button>
-        </div>
+        <button
+          type="button"
+          id="keys-button"
+          onClick={onKeys}
+          aria-label="Keys and backup"
+          className="-mr-2 flex h-10 w-10 items-center justify-center rounded-full text-paper transition-colors hover:bg-surface active:scale-95"
+        >
+          <IconKey width={19} height={19} />
+        </button>
       </header>
 
-      {/* Me sub-tabs */}
-      <div
-        className="no-scrollbar flex shrink-0 justify-between gap-2.5 overflow-x-auto border-b hairline px-4"
-        role="tablist"
-        aria-label="Me sections"
-      >
-        {SUBS.map((s) => (
-          <button
-            key={s.id}
-            type="button"
-            id={`sub-${s.id}`}
-            role="tab"
-            aria-selected={sub === s.id}
-            onClick={() => setSub(s.id)}
-            className={`relative shrink-0 py-3 font-mono text-[11px] uppercase tracking-[0.05em] transition-colors ${
-              sub === s.id ? 'text-paper' : 'text-mute hover:text-paper'
-            }`}
-          >
-            {s.label}
-            {s.id !== 'dna' && <span className="ml-1 text-mute">{counts[s.id] ?? 0}</span>}
-            {sub === s.id && <span className="absolute inset-x-0 bottom-0 h-px bg-paper" />}
-          </button>
-        ))}
+      {/* Clean 3-tab segmented control */}
+      <div className="shrink-0 px-5 pb-3">
+        <div className="grid grid-cols-3 rounded-full bg-surface p-1" role="tablist" aria-label="Me sections">
+          {(
+            [
+              { id: 'watch', label: watchCount ? `Watchlist · ${watchCount}` : 'Watchlist' },
+              { id: 'taste', label: 'Taste' },
+              { id: 'rated', label: 'Rated' },
+            ] as const
+          ).map((t) => {
+            const active = section === t.id;
+            return (
+              <button
+                key={t.id}
+                type="button"
+                id={`sub-${t.id}`}
+                role="tab"
+                aria-selected={active}
+                onClick={() => setSection(t.id)}
+                className={`h-9 rounded-full text-[13px] font-medium tracking-[-0.01em] transition-colors ${
+                  active ? 'bg-paper text-surface' : 'text-mute hover:text-paper'
+                }`}
+              >
+                {t.label}
+              </button>
+            );
+          })}
+        </div>
       </div>
 
-      <div className="no-scrollbar min-h-0 flex-1 overflow-y-auto overscroll-contain">
-        {sub === 'dna' ? (
-          <MeOverview
+      {/* Content */}
+      <div className="no-scrollbar min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 pb-6">
+        {section === 'watch' && (
+          <ListPane list="watch" movies={moviesIn('watch')} profile={profile} onOpen={setDetails} />
+        )}
+
+        {section === 'taste' && (
+          <TasteMinimal
             profile={profile}
             onStream={onStream}
-            onKeys={onKeys}
             onOpenRoom={onOpenRoom}
           />
-        ) : (
-          <ListPane list={sub} movies={moviesIn(sub)} profile={profile} onOpen={setDetails} />
+        )}
+
+        {section === 'rated' && (
+          <div className="space-y-3">
+            <div className="flex gap-2">
+              <button
+                type="button"
+                id="rated-loved"
+                onClick={() => setRatedSub('loved')}
+                className={`h-9 rounded-full px-4 text-[13px] font-medium transition-colors ${
+                  ratedSub === 'loved' ? 'bg-paper text-surface' : 'bg-surface text-mute hover:text-paper'
+                }`}
+              >
+                Loved ({lovedMovies.length})
+              </button>
+              <button
+                type="button"
+                id="rated-hated"
+                onClick={() => setRatedSub('hated')}
+                className={`h-9 rounded-full px-4 text-[13px] font-medium transition-colors ${
+                  ratedSub === 'hated' ? 'bg-paper text-surface' : 'bg-surface text-mute hover:text-paper'
+                }`}
+              >
+                Hated ({hatedMovies.length})
+              </button>
+            </div>
+            <ListPane
+              list={ratedSub}
+              movies={ratedSub === 'loved' ? lovedMovies : hatedMovies}
+              profile={profile}
+              onOpen={setDetails}
+            />
+          </div>
         )}
       </div>
+
       <DetailsSheet movie={details} onClose={() => setDetails(null)} />
     </div>
   );
@@ -145,7 +162,6 @@ function ListPane({
       hasSelectedServices(settings.streaming) ||
       movies.some((m) => !!m.watchProviders));
 
-  // See Later is auto-ranked by live Match %.
   const allRows = useMemo(() => {
     const scored = movies.map((m) => ({
       m,
@@ -173,19 +189,22 @@ function ListPane({
       )
     : allRows;
 
-  if (!allRows.length)
+  if (!allRows.length) {
     return (
-      <div className="flex h-full flex-col items-center justify-center gap-2 px-10 text-center">
-        <p className="font-mono text-[12px] uppercase tracking-[0.2em] text-mute">Empty</p>
-        <p className="text-[15px] text-mute">
+      <div className="flex flex-col items-center justify-center rounded-[18px] bg-surface px-8 py-14 text-center">
+        <p className="text-[15px] font-medium text-paper">
+          {list === 'watch' ? 'Nothing saved yet' : list === 'hated' ? 'No hated movies' : 'No loved movies yet'}
+        </p>
+        <p className="mt-1 text-[13px] text-mute">
           {list === 'watch'
-            ? 'Swipe right on any movie in Home to save it to See Later.'
+            ? 'Tap the bookmark on any movie in Home to save it here.'
             : list === 'hated'
-              ? 'Swipe left on movies you dislike and they will land here.'
-              : 'Tap the Heart on films you like or double-tap for Love.'}
+              ? 'Swipe left on movies you dislike.'
+              : 'Swipe right or double-tap any movie you love.'}
         </p>
       </div>
     );
+  }
 
   const rate = (m: Movie, a: ExplicitAction) => {
     act(m, a, { source: 'lists' });
@@ -193,15 +212,15 @@ function ListPane({
   };
 
   return (
-    <div>
+    <div className="space-y-3">
       {showFilterBar && (
-        <div className="flex items-center gap-2 border-b hairline px-4 py-2.5">
+        <div className="flex items-center gap-2">
           <button
             type="button"
             id="watch-filter-all"
             onClick={() => setOnlyMine(false)}
-            className={`h-9 rounded-full border px-3.5 font-mono text-[11px] uppercase tracking-[0.08em] ${
-              !onlyMine ? 'border-paper bg-paper text-ink' : 'hairline text-mute hover:text-paper'
+            className={`h-9 rounded-full px-3.5 text-[12px] font-medium transition-colors ${
+              !onlyMine ? 'bg-paper text-surface' : 'bg-surface text-mute hover:text-paper'
             }`}
           >
             All ({allRows.length})
@@ -210,74 +229,62 @@ function ListPane({
             type="button"
             id="watch-filter-mine"
             onClick={() => setOnlyMine(true)}
-            className={`h-9 rounded-full border px-3.5 font-mono text-[11px] uppercase tracking-[0.08em] ${
-              onlyMine ? 'border-paper bg-paper text-ink' : 'hairline text-mute hover:text-paper'
+            className={`h-9 rounded-full px-3.5 text-[12px] font-medium transition-colors ${
+              onlyMine ? 'bg-paper text-surface' : 'bg-surface text-mute hover:text-paper'
             }`}
           >
-            {hasSelectedServices(settings.streaming) ? 'On My Subs' : 'Streaming Now'} ({streamableCount})
+            {hasSelectedServices(settings.streaming) ? 'On My Subs' : 'Streaming'} ({streamableCount})
           </button>
         </div>
       )}
 
       {!rows.length ? (
-        <p className="px-6 py-12 text-center font-mono text-[12px] text-mute">
-          No saved films match your current subscriptions/VPN right now.
+        <p className="rounded-[16px] bg-surface px-6 py-10 text-center text-[13px] text-mute">
+          None of your saved films match your current subscriptions.
         </p>
       ) : (
-        <ul className="divide-y divide-line">
-          {rows.map(({ m, score, avail }, i) => {
+        <ul className="divide-y divide-line overflow-hidden rounded-[18px] bg-surface">
+          {rows.map(({ m, score, avail }) => {
             const onMine = avail.status === 'home' || avail.status === 'vpn';
+            const meta = [m.year ? String(m.year) : '', fmtRuntime(m.runtime)].filter(Boolean).join(' · ');
             return (
-              <li key={m.id} className="px-4">
-                <div className="flex items-center gap-3.5 py-3">
-                  {list === 'watch' && (
-                    <span className="w-5 shrink-0 font-mono text-[11px] tabular-nums text-mute">
-                      {String(i + 1).padStart(2, '0')}
-                    </span>
-                  )}
-                  <button type="button" onClick={() => onOpen(m)} className="w-12 shrink-0" aria-label={`Open ${m.title}`}>
-                    <Poster movie={m} size="w185" className="w-12 rounded-[3px]" />
+              <li key={m.id} className="px-3.5">
+                <div className="flex items-center gap-3 py-3">
+                  <button
+                    type="button"
+                    onClick={() => onOpen(m)}
+                    className="w-11 shrink-0"
+                    aria-label={`Open ${m.title}`}
+                  >
+                    <Poster movie={m} size="w185" className="w-11 rounded-[6px]" />
                   </button>
                   <button
                     type="button"
                     className="min-w-0 flex-1 text-left"
                     onClick={() => setOpen(open === m.id ? null : m.id)}
                   >
-                    <p className="truncate text-[15px] font-medium tracking-[-0.01em]">{m.title}</p>
-                    <p className="mt-0.5 font-mono text-[12px] uppercase tracking-[0.06em] text-mute">
-                      {metaLine(m.year, m.runtime)}
-                    </p>
-                    {list === 'watch' && avail.pill && (
-                      <p
-                        className={`mt-1 truncate font-mono text-[12px] uppercase tracking-[0.04em] ${
-                          onMine ? 'text-paper' : 'text-mute'
-                        }`}
-                      >
-                        {avail.pill}
+                    <p className="truncate text-[15px] font-medium tracking-[-0.01em] text-paper">{m.title}</p>
+                    <p className="mt-0.5 text-[12px] tabular-nums text-mute">{meta}</p>
+                    {list === 'watch' && avail.pill && onMine && (
+                      <p className="mt-1 truncate text-[12px] font-medium text-paper">
+                        {avail.pill.replace(/^[●⇄]\s*/, '')}
                       </p>
                     )}
                   </button>
-                  <span className="shrink-0 font-mono text-[12px] tabular-nums">{score}%</span>
+                  <span className="shrink-0 text-[13px] font-medium tabular-nums text-mute">{score}%</span>
                 </div>
                 {open === m.id && (
                   <div className="rise flex gap-2 pb-3">
-                    {(['hate', 'like', 'love'] as const)
-                      .filter((a) => `${a}d` !== list && !(a === 'love' && list === 'loved'))
-                      .map((a) => (
-                        <button
-                          key={a}
-                          type="button"
-                          className={`btn h-9 flex-1 ${a === 'love' ? 'btn-solid' : ''}`}
-                          onClick={() => rate(m, a)}
-                        >
-                          {a === 'love' ? (
-                            <IconHeart filled width={14} height={14} />
-                          ) : (
-                            <IconThumb down={a === 'hate'} width={14} height={14} />
-                          )}
-                          {list === 'watch' ? `Seen · ${a}` : a}
-                        </button>
-                      ))}
+                    {list !== 'loved' && (
+                      <button type="button" className="btn btn-solid h-9 flex-1" onClick={() => rate(m, 'love')}>
+                        <IconHeart filled width={14} height={14} /> Loved
+                      </button>
+                    )}
+                    {list !== 'hated' && (
+                      <button type="button" className="btn h-9 flex-1" onClick={() => rate(m, 'hate')}>
+                        <IconThumb down width={14} height={14} /> Hate
+                      </button>
+                    )}
                     <button
                       type="button"
                       className="btn h-9 w-9 shrink-0 px-0"
@@ -297,58 +304,16 @@ function ListPane({
   );
 }
 
-function Bars({
-  title,
-  items,
-  label = (k: string) => k,
-  negative,
-}: {
-  title: string;
-  items: [string, number][];
-  label?: (k: string) => string;
-  negative?: boolean;
-}) {
-  const max = Math.max(...items.map(([, w]) => Math.abs(w)), 1);
-  return (
-    <section className="border-b hairline px-4 py-5">
-      <h3 className="label mb-3.5">{title}</h3>
-      {items.length ? (
-        <ul className="space-y-2.5">
-          {items.map(([k, w]) => (
-            <li key={k} className="grid grid-cols-[1fr_auto] items-center gap-x-3 gap-y-1.5">
-              <span className="truncate text-[14px] capitalize">{label(k)}</span>
-              <span className="font-mono text-[11px] tabular-nums text-mute">
-                {negative ? '−' : '+'}
-                {Math.abs(w).toFixed(1)}
-              </span>
-              <span className="col-span-2 h-px bg-line">
-                <span
-                  className={`block h-px ${negative ? 'bg-mute' : 'bg-paper'}`}
-                  style={{ width: `${(Math.abs(w) / max) * 100}%` }}
-                />
-              </span>
-            </li>
-          ))}
-        </ul>
-      ) : (
-        <p className="font-mono text-[12px] text-mute">— not enough signal yet</p>
-      )}
-    </section>
-  );
-}
-
-function MeOverview({
+function TasteMinimal({
   profile,
   onStream,
-  onKeys,
   onOpenRoom,
 }: {
   profile: TasteProfile;
   onStream: () => void;
-  onKeys: () => void;
   onOpenRoom: () => void;
 }) {
-  const { interactionTotal, lists, settings, moviesIn } = useApp();
+  const { settings, moviesIn } = useApp();
   const s = settings.streaming;
 
   const subLabels = useMemo(() => {
@@ -361,109 +326,94 @@ function MeOverview({
     () => [...moviesIn('loved'), ...moviesIn('liked'), ...moviesIn('watch')],
     [moviesIn],
   );
-  const predictedCombos = useMemo(() => predictFavoriteCombos(profile, positiveMovies, 3), [profile, positiveMovies]);
-
-  const avoid: [string, number][] = [
-    ...topTags(profile.genres, 3, -1).map(([k, w]) => [genreName(Number(k)), w] as [string, number]),
-    ...topTags(profile.keywords, 4, -1),
-    ...topTags(profile.directors, 2, -1),
-  ]
-    .sort((a, b) => a[1] - b[1])
-    .slice(0, 6);
+  const topCombo = useMemo(() => predictFavoriteCombos(profile, positiveMovies, 1)[0], [profile, positiveMovies]);
+  const topGenres = useMemo(() => topTags(profile.genres, 5).map(([k]) => genreName(Number(k))), [profile.genres]);
+  const topVibes = useMemo(() => topTags(profile.keywords, 6).map(([k]) => k), [profile.keywords]);
+  const topDirectors = useMemo(() => topTags(profile.directors, 3).map(([k]) => k), [profile.directors]);
 
   return (
-    <div className="rise">
-      {/* Personal Data: Subscriptions, Country, VPN, Room & Keys */}
-      <section className="space-y-3.5 border-b hairline px-4 py-5">
-        <div className="flex items-baseline justify-between gap-3">
-          <h2 className="label !text-paper">Your Subscriptions &amp; Region</h2>
-          <span className="font-mono text-[11px] uppercase tracking-[0.08em] text-mute">
-            {countryName(s.country)}
-            {s.vpnEnabled ? (s.vpnMode === 'global' ? ' · VPN Any' : ` · VPN (${s.vpnCountries.length})`) : ''}
-          </span>
-        </div>
-
-        {subLabels.length > 0 && s.mode !== 'any' ? (
-          <div className="flex flex-wrap gap-1.5">
-            {subLabels.map((name) => (
-              <span
-                key={name}
-                className="border hairline px-2.5 py-1 font-mono text-[11px] uppercase tracking-[0.06em] text-paper"
-              >
-                {name}
-              </span>
-            ))}
-            <span className="border hairline px-2.5 py-1 font-mono text-[11px] uppercase tracking-[0.06em] text-mute">
-              {s.mode === 'strict' ? 'Strict filter' : 'Prefer mine'}
+    <div className="rise space-y-3">
+      {/* Subscriptions & Region — single clean card */}
+      <button
+        type="button"
+        id="me-edit-subs"
+        onClick={onStream}
+        className="flex w-full items-center justify-between gap-3 rounded-[18px] bg-surface p-4 text-left transition-transform active:scale-[0.99]"
+      >
+        <div className="min-w-0 flex-1">
+          <div className="flex items-center gap-1.5 text-[12px] font-medium text-mute">
+            <IconGlobe width={14} height={14} />
+            <span>
+              {countryName(s.country)}
+              {s.vpnEnabled ? ' · VPN on' : ''}
             </span>
           </div>
-        ) : (
-          <p className="text-[13px] text-mute">
-            Showing all films regardless of provider ({countryName(s.country)} availability badges still shown).
+          <p className="mt-1 truncate text-[15px] font-medium text-paper">
+            {subLabels.length && s.mode !== 'any' ? subLabels.join(', ') : 'All streaming services'}
           </p>
-        )}
-
-        <div className="grid grid-cols-2 gap-2 pt-1">
-          <button type="button" id="me-edit-subs" className="btn h-10" onClick={onStream}>
-            <IconGlobe width={15} height={15} /> Subs &amp; VPN
-          </button>
-          <button type="button" id="me-edit-keys" className="btn h-10" onClick={onKeys}>
-            <IconKey width={15} height={15} /> Keys &amp; Backup
-          </button>
         </div>
+        <span className="shrink-0 rounded-full bg-ink px-3 py-1.5 text-[12px] font-medium text-paper">Edit</span>
+      </button>
 
-        <button type="button" id="me-open-room" className="btn btn-solid h-10 w-full" onClick={onOpenRoom}>
-          <IconRoom width={16} height={16} /> Group Room (2–N Players)
-        </button>
-      </section>
-
-      {/* Unicorn Predicted Favorite Combos */}
-      <section className="border-b hairline px-4 py-5">
-        <div className="mb-3 flex items-center justify-between">
-          <h3 className="label flex items-center gap-1.5 !text-paper">
-            <IconUnicorn width={15} height={15} /> Predicted Favorite Combos
-          </h3>
-          <span className="font-mono text-[11px] uppercase tracking-[0.08em] text-mute">
-            {predictedCombos[0]?.personalized ? 'Live' : 'Starter'}
-          </span>
-        </div>
-        <div className="space-y-2">
-          {predictedCombos.map((c, idx) => (
-            <div key={c.label} className="flex items-center justify-between gap-3 border hairline px-3 py-2.5">
-              <div className="min-w-0">
-                <div className="font-mono text-[12px] font-medium uppercase tracking-[0.06em] text-paper">
-                  #{idx + 1} · {c.label}
-                </div>
-                <p className="mt-0.5 truncate text-[12px] text-mute">{c.reason}</p>
-              </div>
-              <span className="shrink-0 font-mono text-[12px] tabular-nums text-paper">{c.affinity}%</span>
+      {/* Unicorn Predicted Combo — single clean card */}
+      {topCombo && (
+        <div className="rounded-[18px] bg-surface p-4">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5 text-[12px] font-medium text-mute">
+              <IconUnicorn width={15} height={15} />
+              <span>Your favorite mix</span>
             </div>
-          ))}
-        </div>
-      </section>
-
-      {/* Signal counters */}
-      <div className="grid grid-cols-3 divide-x divide-line border-b hairline">
-        {[
-          ['Ratings', profile.explicitCount],
-          ['Signals', interactionTotal],
-          ['Films', lists.size],
-        ].map(([l, v]) => (
-          <div key={l} className="px-4 py-4">
-            <div className="text-[26px] font-semibold tabular-nums tracking-[-0.03em]">{v}</div>
-            <div className="label mt-1">{l}</div>
+            <span className="text-[13px] font-semibold tabular-nums text-paper">{topCombo.affinity}%</span>
           </div>
-        ))}
+          <p className="mt-1 text-[17px] font-semibold tracking-[-0.02em] text-paper">{topCombo.label}</p>
+        </div>
+      )}
+
+      {/* Taste DNA pills — airy, zero clutter */}
+      <div className="space-y-3.5 rounded-[18px] bg-surface p-4">
+        <div className="flex items-baseline justify-between">
+          <h2 className="text-[14px] font-semibold text-paper">Taste DNA</h2>
+          <span className="text-[12px] tabular-nums text-mute">{profile.explicitCount} rated</span>
+        </div>
+
+        {topGenres.length > 0 || topVibes.length > 0 ? (
+          <>
+            {topGenres.length > 0 && (
+              <div className="flex flex-wrap gap-1.5">
+                {topGenres.map((g) => (
+                  <span key={g} className="rounded-full bg-paper px-3 py-1 text-[12px] font-medium text-surface">
+                    {g}
+                  </span>
+                ))}
+              </div>
+            )}
+            {topVibes.length > 0 && (
+              <div className="flex flex-wrap gap-1.5">
+                {topVibes.map((v) => (
+                  <span key={v} className="rounded-full bg-ink px-3 py-1 text-[12px] capitalize text-paper">
+                    {v}
+                  </span>
+                ))}
+              </div>
+            )}
+            {topDirectors.length > 0 && (
+              <p className="text-[13px] text-mute">Directors: {topDirectors.join(' · ')}</p>
+            )}
+          </>
+        ) : (
+          <p className="text-[13px] text-mute">Swipe a few movies in Home and your Taste DNA will appear here.</p>
+        )}
       </div>
 
-      <Bars title="Top vibes" items={topTags(profile.keywords, 8)} />
-      <Bars title="Genres" items={topTags(profile.genres, 5)} label={(k) => genreName(Number(k))} />
-      <Bars title="Directors" items={topTags(profile.directors, 5)} />
-      <Bars title="Decades" items={topTags(profile.decades, 4)} />
-      <Bars title="Avoid list" items={avoid} negative />
-      <p className="px-4 py-6 text-center font-mono text-[12px] text-mute">
-        Love +3 · See Later +1.5 · Like +1 · Hate −3 · Dwell ±0.3
-      </p>
+      {/* Group Room — clean single action button */}
+      <button
+        type="button"
+        id="me-open-room"
+        onClick={onOpenRoom}
+        className="btn btn-solid h-12 w-full text-[14px]"
+      >
+        <IconRoom width={17} height={17} /> Watch with Friends
+      </button>
     </div>
   );
 }

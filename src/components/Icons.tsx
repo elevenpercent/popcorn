@@ -48,11 +48,14 @@ export const IconClose = (p: SVGProps<SVGSVGElement>) => (
     <path d="M6 6l12 12M18 6 6 18" />
   </svg>
 );
-export const IconBookmark = (p: SVGProps<SVGSVGElement>) => (
-  <svg {...base(p)}>
-    <path d="M7 3.5h10v17l-5-3.5-5 3.5z" />
-  </svg>
-);
+export const IconBookmark = (p: SVGProps<SVGSVGElement> & { filled?: boolean }) => {
+  const { filled, ...rest } = p;
+  return (
+    <svg {...base(rest)} fill={filled ? 'currentColor' : 'none'}>
+      <path d="M7 3.5h10v17l-5-3.5-5 3.5z" />
+    </svg>
+  );
+};
 export const IconSkip = (p: SVGProps<SVGSVGElement>) => (
   <svg {...base(p)}>
     <path d="M6 12h12M14 8l4 4-4 4" />

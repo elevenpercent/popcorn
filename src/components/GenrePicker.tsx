@@ -9,12 +9,26 @@ import { Sheet } from './Sheet';
 const MAIN_GENRES = QUICK_GENRES.slice(0, 4); // Horror, Comedy, Sci-Fi, Thriller
 const DROPDOWN_GENRES = [...QUICK_GENRES.slice(4), ...MORE_GENRES];
 
-const chip = (active: boolean) =>
-  `shrink-0 inline-flex items-center justify-center gap-1.5 h-9 rounded-full border px-3.5 font-mono text-[11px] uppercase tracking-[0.08em] transition-colors active:scale-95 ${
-    active ? 'border-paper bg-paper text-ink' : 'hairline text-paper bg-ink hover:border-paper'
+const chip = (active: boolean, overlay = false) =>
+  `shrink-0 inline-flex items-center justify-center gap-1.5 h-9 rounded-full px-3.5 text-[12px] font-medium tracking-[-0.005em] transition-colors active:scale-95 ${
+    overlay
+      ? active
+        ? 'bg-white text-[#111111]'
+        : 'bg-black/55 text-white hover:bg-black/75'
+      : active
+        ? 'border border-paper bg-paper text-surface'
+        : 'border hairline bg-surface text-paper hover:border-paper'
   }`;
 
-export function GenrePicker({ value, onChange }: { value: GenreFilter; onChange: (f: GenreFilter) => void }) {
+export function GenrePicker({
+  value,
+  onChange,
+  overlay = false,
+}: {
+  value: GenreFilter;
+  onChange: (f: GenreFilter) => void;
+  overlay?: boolean;
+}) {
   const { profile, moviesIn } = useApp();
   const [sheet, setSheet] = useState<null | 'unicorn' | 'more'>(null);
   const [showCustom, setShowCustom] = useState(false);
@@ -53,7 +67,7 @@ export function GenrePicker({ value, onChange }: { value: GenreFilter; onChange:
         <button
           id="genre-unicorn"
           type="button"
-          className={chip(comboActive)}
+          className={chip(comboActive, overlay)}
           onClick={onUnicornTap}
           title={comboActive ? 'Tap to see predicted favorite combos' : 'Predicted favorite combo from your interactions'}
         >
@@ -71,7 +85,7 @@ export function GenrePicker({ value, onChange }: { value: GenreFilter; onChange:
               type="button"
               role="radio"
               aria-checked={active}
-              className={chip(active)}
+              className={chip(active, overlay)}
               onClick={() => onChange({ kind: 'single', ids: [g] })}
             >
               {genreName(g)}
@@ -82,7 +96,7 @@ export function GenrePicker({ value, onChange }: { value: GenreFilter; onChange:
         <button
           id="genre-more"
           type="button"
-          className={chip(moreActive)}
+          className={chip(moreActive, overlay)}
           onClick={() => setSheet('more')}
         >
           {moreActive ? genreName(value.ids[0]) : 'More'} ▾

@@ -6,7 +6,7 @@ import { DWELL_LONG_MS, DWELL_SHORT_MS, scoreMovie } from '../engine/algo';
 import { resolveAvailability } from '../engine/availability';
 import { rerankByVibe } from '../engine/aiReranker';
 import { posterUrl } from '../api/tmdb';
-import { FeedCard, type HeartIntent } from '../components/FeedCard';
+import { FeedCard } from '../components/FeedCard';
 import { GenrePicker } from '../components/GenrePicker';
 import { DetailsSheet } from '../components/DetailsSheet';
 import { IconSearch, IconUndo } from '../components/Icons';
@@ -63,7 +63,7 @@ export function Feed({ active, onSearch, onOpenMeSetup }: FeedProps) {
   const showToast = useCallback((msg: string) => {
     setToast(msg);
     if (toastTimer.current) window.clearTimeout(toastTimer.current);
-    toastTimer.current = window.setTimeout(() => setToast(''), 2200);
+    toastTimer.current = window.setTimeout(() => setToast(''), 2000);
   }, []);
 
   /* -------------------------- batch loading ------------------------- */
@@ -74,12 +74,6 @@ export function Feed({ active, onSearch, onOpenMeSetup }: FeedProps) {
     return { loved, hated: moviesIn('hated').reverse(), seeds };
   }, [moviesIn]);
 
-  /**
-   * loadMode:
-   *  - 'append':   prefetch more cards at the tail
-   *  - 'upcoming': keep cards up through `index` intact and replace everything after `index`
-   *  - 'full':     fresh deck starting at card 0 (used on initial load or For You ↔ Genre switch)
-   */
   const load = useCallback(
     async (loadMode: 'append' | 'upcoming' | 'full') => {
       if (busy.current && loadMode === 'append') return;
@@ -137,7 +131,6 @@ export function Feed({ active, onSearch, onOpenMeSetup }: FeedProps) {
       busy.current = false;
       setLoading(false);
 
-      // Algo 4: optional AI vibe rerank — never reorders what is currently on screen.
       if (L.settings.geminiKey && L.engineMode === 'foryou' && batch.length > 2) {
         setAiBusy(true);
         rerankByVibe({ apiKey: L.settings.geminiKey, model: L.settings.geminiModel, loved, hated, candidates: batch })
@@ -163,12 +156,10 @@ export function Feed({ active, onSearch, onOpenMeSetup }: FeedProps) {
     [hydrate, seedsAndTaste],
   );
 
-  // Initial load
   useEffect(() => {
     if (ready && !live.current.queue.length) load('full');
   }, [ready, load]);
 
-  // Switching top division (For You ↔ Genre) or changing keys/streaming → fresh deck
   const st = settings.streaming;
   const streamingKey = `${st.mode}|${st.country}|${st.vpnEnabled ? `${st.vpnMode}:${st.vpnCountries.join(',')}` : 'novpn'}|${st.services.join(',')}|${st.matchChannelEquivalents}|${st.customProviders.map((c) => c.id).join(',')}`;
   const fullResetKey = `${feedTab}|${!!settings.tmdbKey}|${streamingKey}`;
@@ -181,7 +172,6 @@ export function Feed({ active, onSearch, onOpenMeSetup }: FeedProps) {
     if (ready) load('full');
   }, [fullResetKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Changing genre chip or Unicorn combo while in Genre → refresh all movies after current card
   const genreOnlyKey = `${settings.filter.kind}:${settings.filter.ids.join(',')}`;
   const firstGenre = useRef(true);
   useEffect(() => {
@@ -196,12 +186,10 @@ export function Feed({ active, onSearch, onOpenMeSetup }: FeedProps) {
     }
   }, [genreOnlyKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Prefetch next batch when ≤5 cards remain
   useEffect(() => {
     if (ready && queue.length && !exhausted && queue.length - index <= 5) load('append');
   }, [index, queue.length, exhausted, ready, load]);
 
-  // Preload the next 3 posters into the HTTP/SW cache
   useEffect(() => {
     for (let i = 1; i <= 3; i++) {
       const c = queue[index + i];
@@ -235,7 +223,6 @@ export function Feed({ active, onSearch, onOpenMeSetup }: FeedProps) {
     [act],
   );
 
-  // Live 4-second dwell timer: fire dwell_long once per unacted card while visible
   useEffect(() => {
     if (!active || !ready) return;
     const c = queue[index];
@@ -249,7 +236,6 @@ export function Feed({ active, onSearch, onOpenMeSetup }: FeedProps) {
     return () => window.clearTimeout(timer);
   }, [active, ready, queue, index, lists, act]);
 
-  // Reset feed cleanly if taste profile was wiped
   useEffect(() => {
     if (ready && prevInteractions.current > 0 && interactionTotal === 0) {
       gen.current++;
@@ -279,7 +265,6 @@ export function Feed({ active, onSearch, onOpenMeSetup }: FeedProps) {
     }
   }, [leaveCard]);
 
-  // Pause dwell while Me tab is active and restore snap offset on return
   useEffect(() => {
     if (active) {
       enteredAt.current = performance.now();
@@ -295,7 +280,7 @@ export function Feed({ active, onSearch, onOpenMeSetup }: FeedProps) {
   const showUndo = useCallback(() => {
     setUndoVisible(true);
     if (undoTimer.current) window.clearTimeout(undoTimer.current);
-    undoTimer.current = window.setTimeout(() => setUndoVisible(false), 4500);
+    undoTimer.current = window.setTimeout(() => setUndoVisible(false), 4000);
   }, []);
 
   const scrollNext = useCallback((fromIdx: number) => {
@@ -310,24 +295,39 @@ export function Feed({ active, onSearch, onOpenMeSetup }: FeedProps) {
       const dwell = performance.now() - enteredAt.current;
       act(c.movie, action, { dwellMs: dwell, source: c.bucket });
       showUndo();
-      if (navigator.vibrate) navigator.vibrate(action === 'hate' ? 18 : 10);
+      if (navigator.vibrate) navigator.vibrate(action === 'hate' ? 16 : 10);
       scrollNext(i);
     },
     [act, showUndo, scrollNext],
   );
 
-  const onHeart = useCallback(
-    (c: Candidate, intent: HeartIntent) => {
-      const dwell = performance.now() - enteredAt.current;
-      if (intent === 'clear') {
+  const onToggleLove = useCallback(
+    (c: Candidate) => {
+      const state = live.current.lists.get(c.movie.id);
+      if (state === 'loved' || state === 'liked') {
         removeFromLists(c.movie.id);
         return;
       }
-      act(c.movie, intent, { dwellMs: dwell, source: c.bucket });
+      act(c.movie, 'love', { dwellMs: performance.now() - enteredAt.current, source: c.bucket });
       showUndo();
-      if (navigator.vibrate) navigator.vibrate(intent === 'love' ? 18 : 8);
+      if (navigator.vibrate) navigator.vibrate(14);
     },
     [act, removeFromLists, showUndo],
+  );
+
+  const onToggleBookmark = useCallback(
+    (c: Candidate) => {
+      const state = live.current.lists.get(c.movie.id);
+      if (state === 'watch') {
+        removeFromLists(c.movie.id);
+        showToast('Removed from Watchlist');
+        return;
+      }
+      act(c.movie, 'save', { dwellMs: performance.now() - enteredAt.current, source: c.bucket });
+      showToast('Saved to Watchlist');
+      if (navigator.vibrate) navigator.vibrate(8);
+    },
+    [act, removeFromLists, showToast],
   );
 
   const onUndo = useCallback(async () => {
@@ -355,7 +355,6 @@ export function Feed({ active, onSearch, onOpenMeSetup }: FeedProps) {
     [act],
   );
 
-  // Keyboard navigation & quick triage (disabled while typing or a modal sheet is open)
   useEffect(() => {
     if (!active || details) return;
     const onKey = (e: KeyboardEvent) => {
@@ -386,16 +385,15 @@ export function Feed({ active, onSearch, onOpenMeSetup }: FeedProps) {
           const prev = Math.max(0, L.index - 1);
           el.scrollTo({ top: prev * el.clientHeight, behavior: 'smooth' });
         }
-      } else if (e.key === 'ArrowRight' || e.key === 's') {
+      } else if (e.key === 'ArrowRight' || e.key === 'l') {
         e.preventDefault();
-        onSwipeCommit(cur, L.index, 'save');
+        onSwipeCommit(cur, L.index, 'love');
       } else if (e.key === 'ArrowLeft' || e.key === 'h') {
         e.preventDefault();
         onSwipeCommit(cur, L.index, 'hate');
-      } else if (e.key === 'l') {
+      } else if (e.key === 's' || e.key === 'b') {
         e.preventDefault();
-        const state = L.lists.get(cur.movie.id);
-        onHeart(cur, state === 'loved' ? 'clear' : state === 'liked' ? 'love' : 'like');
+        onToggleBookmark(cur);
       } else if (e.key === 'i') {
         e.preventDefault();
         onDetails(cur);
@@ -403,25 +401,25 @@ export function Feed({ active, onSearch, onOpenMeSetup }: FeedProps) {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [active, details, canUndo, onSwipeCommit, onHeart, onDetails, onUndo]);
+  }, [active, details, canUndo, onSwipeCommit, onToggleBookmark, onDetails, onUndo]);
 
   /* ----------------------------- render ----------------------------- */
 
   return (
-    <div className="relative h-full w-full overflow-hidden bg-ink">
-      {/* Floating Reels-style Top Bar: For You | Genre division + Search */}
-      <header className="pointer-events-none absolute inset-x-0 top-0 z-20 px-3 pt-2.5">
+    <div className="relative h-full w-full overflow-hidden bg-[#0a0a0a]">
+      {/* Exact Instagram Reels floating top bar: For You | Genre + Search */}
+      <header className="pointer-events-none absolute inset-x-0 top-0 z-20 px-4 pt-3">
         <div className="grid h-10 grid-cols-[1fr_auto_1fr] items-center">
           <div className="flex items-center">
             {(aiBusy || loading) && queue.length > 0 && (
-              <span className="blink pointer-events-auto rounded-full border hairline bg-ink/85 px-2.5 py-1 font-mono text-[11px] uppercase tracking-[0.08em] text-mute">
+              <span className="blink rounded-full bg-black/55 px-2.5 py-1 text-[11px] font-medium text-white/80">
                 {aiBusy ? 'AI vibe' : 'Loading'}
               </span>
             )}
           </div>
 
           <div
-            className="pointer-events-auto flex items-center rounded-full border hairline bg-ink/85 p-0.5"
+            className="pointer-events-auto flex items-center gap-5"
             role="tablist"
             aria-label="Feed division"
           >
@@ -431,11 +429,14 @@ export function Feed({ active, onSearch, onOpenMeSetup }: FeedProps) {
               role="tab"
               aria-selected={feedTab === 'foryou'}
               onClick={() => setFeedTab('foryou')}
-              className={`h-8 rounded-full px-4 font-mono text-[11px] font-medium uppercase tracking-[0.1em] transition-colors ${
-                feedTab === 'foryou' ? 'bg-paper text-ink' : 'text-mute hover:text-paper'
+              className={`reels-icon-shadow relative py-1.5 text-[16px] tracking-[-0.015em] transition-colors ${
+                feedTab === 'foryou' ? 'font-semibold text-white' : 'font-medium text-white/60 hover:text-white'
               }`}
             >
               For You
+              {feedTab === 'foryou' && (
+                <span className="absolute bottom-0 left-1/2 h-[2px] w-5 -translate-x-1/2 rounded-full bg-white" />
+              )}
             </button>
             <button
               type="button"
@@ -443,11 +444,14 @@ export function Feed({ active, onSearch, onOpenMeSetup }: FeedProps) {
               role="tab"
               aria-selected={feedTab === 'genre'}
               onClick={() => setFeedTab('genre')}
-              className={`h-8 rounded-full px-4 font-mono text-[11px] font-medium uppercase tracking-[0.1em] transition-colors ${
-                feedTab === 'genre' ? 'bg-paper text-ink' : 'text-mute hover:text-paper'
+              className={`reels-icon-shadow relative py-1.5 text-[16px] tracking-[-0.015em] transition-colors ${
+                feedTab === 'genre' ? 'font-semibold text-white' : 'font-medium text-white/60 hover:text-white'
               }`}
             >
               Genre
+              {feedTab === 'genre' && (
+                <span className="absolute bottom-0 left-1/2 h-[2px] w-5 -translate-x-1/2 rounded-full bg-white" />
+              )}
             </button>
           </div>
 
@@ -457,16 +461,16 @@ export function Feed({ active, onSearch, onOpenMeSetup }: FeedProps) {
               id="search-button"
               onClick={onSearch}
               aria-label="Search movies"
-              className="pointer-events-auto flex h-10 w-10 items-center justify-center rounded-full border hairline bg-ink/85 text-paper transition-colors hover:border-paper active:scale-95"
+              className="reels-icon-shadow pointer-events-auto -mr-1 flex h-10 w-10 items-center justify-center rounded-full text-white transition-transform active:scale-90"
             >
-              <IconSearch width={18} height={18} />
+              <IconSearch width={21} height={21} strokeWidth={1.9} />
             </button>
           </div>
         </div>
 
         {feedTab === 'genre' && (
           <div className="pointer-events-auto mt-2">
-            <GenrePicker value={settings.filter} onChange={(filter) => updateSettings({ filter })} />
+            <GenrePicker value={settings.filter} onChange={(filter) => updateSettings({ filter })} overlay />
           </div>
         )}
       </header>
@@ -499,9 +503,10 @@ export function Feed({ active, onSearch, onOpenMeSetup }: FeedProps) {
               detailsOpen={!!details}
               listState={lists.get(c.movie.id)}
               avail={avail}
+              onSwipeLove={() => onSwipeCommit(card, i, 'love')}
               onSwipeHate={() => onSwipeCommit(card, i, 'hate')}
-              onSwipeSeeLater={() => onSwipeCommit(card, i, 'save')}
-              onHeart={(intent) => onHeart(card, intent)}
+              onToggleLove={() => onToggleLove(card)}
+              onToggleBookmark={() => onToggleBookmark(card)}
               onDetails={() => onDetails(card)}
             />
           );
@@ -509,28 +514,25 @@ export function Feed({ active, onSearch, onOpenMeSetup }: FeedProps) {
 
         {!queue.length && !exhausted && (
           <div className="snap-card flex h-full flex-col items-center justify-center gap-3">
-            <span className="blink font-mono text-[11px] uppercase tracking-[0.22em] text-mute">Curating your feed</span>
+            <span className="blink text-[13px] font-medium text-white/60">Loading feed…</span>
           </div>
         )}
 
         {exhausted && (
-          <div className="snap-card flex h-full flex-col items-center justify-center gap-5 px-10 text-center">
-            <p className="font-mono text-[12px] uppercase tracking-[0.2em] text-mute">End of stack</p>
-            <p className="text-balance text-[22px] font-semibold leading-tight tracking-[-0.02em]">
+          <div className="snap-card flex h-full flex-col items-center justify-center gap-4 px-10 text-center">
+            <p className="text-[20px] font-semibold tracking-[-0.02em] text-white">
               {feedTab === 'genre'
-                ? `No more ${filterLabel(settings.filter)} films match your current filters.`
-                : settings.tmdbKey
-                  ? 'Nothing new left in this stack right now.'
-                  : 'You’ve reached the end of the offline catalog.'}
+                ? `No more ${filterLabel(settings.filter)} films`
+                : 'You’re all caught up'}
             </p>
-            <p className="text-[14px] text-mute">
+            <p className="text-[14px] text-white/65">
               {settings.tmdbKey
-                ? 'Try another genre, tap the Unicorn mix, or widen your subscriptions in Me.'
-                : 'Add a free TMDB key in Me → Keys for an unlimited live catalog.'}
+                ? 'Try another genre or adjust your subscriptions in Me.'
+                : 'Add a free TMDB key in Me to unlock the full catalog.'}
             </p>
             <button
               type="button"
-              className="btn btn-solid px-6"
+              className="rounded-full bg-white px-5 py-2.5 text-[13px] font-medium text-[#111111]"
               onClick={() => onOpenMeSetup(settings.tmdbKey ? 'stream' : 'keys')}
             >
               {settings.tmdbKey ? 'Adjust subscriptions' : 'Add TMDB key'}
@@ -548,9 +550,9 @@ export function Feed({ active, onSearch, onOpenMeSetup }: FeedProps) {
             type="button"
             id="feed-undo"
             onClick={onUndo}
-            className="flex h-9 items-center gap-1.5 rounded-full border border-paper bg-ink/90 px-4 font-mono text-[11px] uppercase tracking-[0.12em] text-paper active:scale-95"
+            className="flex h-9 items-center gap-1.5 rounded-full bg-white px-4 text-[12px] font-medium text-[#111111] active:scale-95"
           >
-            <IconUndo width={13} height={13} /> Undo
+            <IconUndo width={14} height={14} /> Undo
           </button>
         </div>
       )}
@@ -562,14 +564,14 @@ export function Feed({ active, onSearch, onOpenMeSetup }: FeedProps) {
             top:
               undoVisible && canUndo
                 ? feedTab === 'genre'
-                  ? '150px'
-                  : '104px'
+                  ? '148px'
+                  : '102px'
                 : feedTab === 'genre'
                   ? '106px'
                   : '60px',
           }}
         >
-          <span className="rounded-full border border-paper bg-ink/90 px-4 py-2 font-mono text-[11px] uppercase tracking-[0.1em]">
+          <span className="rounded-full bg-black/75 px-4 py-1.5 text-[12px] font-medium text-white">
             {toast}
           </span>
         </div>

@@ -3,7 +3,7 @@ import { IconHome, IconUser } from './Icons';
 export type MainTab = 'home' | 'me';
 
 /**
- * Bottom segmented slider: Home on the left, Me on the right.
+ * Clean light-grey bottom slider: Home (left) ↔ Me (right).
  */
 export function BottomSlider({
   tab,
@@ -20,7 +20,7 @@ export function BottomSlider({
       style={{ paddingBottom: 'calc(var(--sab) + 8px)' }}
       aria-label="Primary"
     >
-      <div className="relative mx-auto grid h-11 max-w-[264px] grid-cols-2 rounded-full border hairline bg-ink p-1">
+      <div className="relative mx-auto grid h-11 max-w-[248px] grid-cols-2 rounded-full bg-surface p-1">
         <span
           aria-hidden="true"
           style={{
@@ -34,11 +34,11 @@ export function BottomSlider({
           id="tab-home"
           onClick={() => onChange('home')}
           aria-current={tab === 'home' ? 'page' : undefined}
-          className={`relative z-10 flex items-center justify-center gap-1.5 rounded-full font-mono text-[11px] font-medium uppercase tracking-[0.12em] transition-colors ${
-            tab === 'home' ? 'text-ink' : 'text-mute hover:text-paper'
+          className={`relative z-10 flex items-center justify-center gap-1.5 rounded-full text-[13px] font-medium tracking-[-0.01em] transition-colors ${
+            tab === 'home' ? 'text-surface' : 'text-mute hover:text-paper'
           }`}
         >
-          <IconHome width={15} height={15} strokeWidth={tab === 'home' ? 1.9 : 1.5} />
+          <IconHome width={16} height={16} strokeWidth={tab === 'home' ? 2 : 1.6} />
           <span>Home</span>
         </button>
 
@@ -47,15 +47,15 @@ export function BottomSlider({
           id="tab-me"
           onClick={() => onChange('me')}
           aria-current={tab === 'me' ? 'page' : undefined}
-          className={`relative z-10 flex items-center justify-center gap-1.5 rounded-full font-mono text-[11px] font-medium uppercase tracking-[0.12em] transition-colors ${
-            tab === 'me' ? 'text-ink' : 'text-mute hover:text-paper'
+          className={`relative z-10 flex items-center justify-center gap-1.5 rounded-full text-[13px] font-medium tracking-[-0.01em] transition-colors ${
+            tab === 'me' ? 'text-surface' : 'text-mute hover:text-paper'
           }`}
         >
-          <IconUser width={15} height={15} strokeWidth={tab === 'me' ? 1.9 : 1.5} />
+          <IconUser width={16} height={16} strokeWidth={tab === 'me' ? 2 : 1.6} />
           <span>Me</span>
           {savedCount > 0 && (
-            <span className={`font-mono text-[11px] tabular-nums ${tab === 'me' ? 'text-ink' : 'text-mute'}`}>
-              ·{savedCount}
+            <span className={`text-[12px] tabular-nums ${tab === 'me' ? 'text-surface/75' : 'text-mute'}`}>
+              {savedCount}
             </span>
           )}
         </button>

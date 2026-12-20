@@ -2,10 +2,8 @@ import { memo, useEffect, useRef, useState } from 'react';
 import type { Candidate, ListName } from '../types';
 import type { AvailabilityBadge } from '../engine/availability';
 import { posterUrl } from '../api/tmdb';
-import { metaLine } from './format';
-import { IconHeart, IconInfo, IconVolume, IconVolumeOff } from './Icons';
-
-export type HeartIntent = 'like' | 'love' | 'clear';
+import { fmtRuntime } from './format';
+import { IconBookmark, IconHeart, IconInfo, IconVolume, IconVolumeOff } from './Icons';
 
 interface FeedCardProps {
   c: Candidate;
@@ -15,15 +13,16 @@ interface FeedCardProps {
   detailsOpen: boolean;
   listState?: ListName;
   avail?: AvailabilityBadge;
+  onSwipeLove: () => void;
   onSwipeHate: () => void;
-  onSwipeSeeLater: () => void;
-  onHeart: (intent: HeartIntent) => void;
+  onToggleLove: () => void;
+  onToggleBookmark: () => void;
   onDetails: () => void;
 }
 
-const COMMIT_X = 74;
-const FLICK_VX = 0.48;
-const FLY_MS = 180;
+const COMMIT_X = 72;
+const FLICK_VX = 0.45;
+const FLY_MS = 200;
 const CLIP_DWELL_MS = 1000;
 
 function FeedCardBase({
@@ -34,28 +33,35 @@ function FeedCardBase({
   detailsOpen,
   listState,
   avail,
+  onSwipeLove,
   onSwipeHate,
-  onSwipeSeeLater,
-  onHeart,
+  onToggleLove,
+  onToggleBookmark,
   onDetails,
 }: FeedCardProps) {
   const m = c.movie;
   const why = c.aiReason ?? c.why;
-  const highlightPill = avail?.status === 'home' || avail?.status === 'vpn';
   const posterSrc = posterUrl(m.posterPath, 'w780');
   const videoKey = m.clipKey ?? m.trailerKey ?? null;
-  const startSec = m.clipKind === 'clip' ? 0 : 12;
+  const startSec = m.clipKind === 'clip' ? 0 : 14;
 
   const [dx, setDx] = useState(0);
   const [flyDir, setFlyDir] = useState<'left' | 'right' | null>(null);
-  const [flashStamp, setFlashStamp] = useState<string | null>(null);
   const [posterFailed, setPosterFailed] = useState(false);
   const [posterLoaded, setPosterLoaded] = useState(false);
 
+  // Instagram-style center heart burst & right-rail pop animation keys
+  const [heartBurstKey, setHeartBurstKey] = useState(0);
+  const [heartBump, setHeartBump] = useState(0);
+  const [bmBump, setBmBump] = useState(0);
+  const [soundToast, setSoundToast] = useState<string | null>(null);
+
+  // Clip player: mounts after 1s dwell, only reveals when YouTube reports playerState === 1 (PLAYING)
   const [clipMounted, setClipMounted] = useState(false);
-  const [clipReady, setClipReady] = useState(false);
+  const [clipPlaying, setClipPlaying] = useState(false);
   const [muted, setMuted] = useState(true);
   const iframeRef = useRef<HTMLIFrameElement>(null);
+  const playerIdRef = useRef(`popcorn-yt-${m.id}`);
 
   const ptr = useRef<{
     id: number;
@@ -68,39 +74,42 @@ function FeedCardBase({
     axis: 'pending' | 'x' | 'y';
     crossed: boolean;
   } | null>(null);
-  const lastTapRef = useRef<number>(0);
-  const flashTimer = useRef<number | null>(null);
+  const lastTapRef = useRef(0);
+  const tapTimerRef = useRef<number | null>(null);
   const flyTimer = useRef<number | null>(null);
+  const soundTimer = useRef<number | null>(null);
 
   useEffect(() => {
+    playerIdRef.current = `popcorn-yt-${m.id}`;
     setDx(0);
     setFlyDir(null);
-    setFlashStamp(null);
     setPosterFailed(false);
     setPosterLoaded(false);
     setClipMounted(false);
-    setClipReady(false);
+    setClipPlaying(false);
     setMuted(true);
+    setSoundToast(null);
     return () => {
-      if (flashTimer.current) window.clearTimeout(flashTimer.current);
+      if (tapTimerRef.current) window.clearTimeout(tapTimerRef.current);
       if (flyTimer.current) window.clearTimeout(flyTimer.current);
+      if (soundTimer.current) window.clearTimeout(soundTimer.current);
     };
   }, [m.id]);
 
-  // Reset horizontal offset if an action was undone back to neutral
+  // Reset horizontal offset if an action was undone
   useEffect(() => {
-    if (listState !== 'hated' && listState !== 'watch') {
+    if (listState !== 'hated' && listState !== 'loved') {
       setFlyDir(null);
       setDx(0);
     }
   }, [listState]);
 
-  // 1-second dwell auto-play clip on the active visible card
+  // 1-second dwell timer to mount the hidden YouTube clip player
   const canPlayClip = isCurrent && feedActive && !detailsOpen && !flyDir && !!videoKey;
   useEffect(() => {
     if (!canPlayClip) {
       setClipMounted(false);
-      setClipReady(false);
+      setClipPlaying(false);
       setMuted(true);
       return;
     }
@@ -113,33 +122,74 @@ function FeedCardBase({
     return () => window.clearTimeout(timer);
   }, [canPlayClip, videoKey]);
 
+  // Listen for YouTube IFrame API postMessage state === 1 (PLAYING) so YouTube's play button/chrome is never visible
+  useEffect(() => {
+    if (!clipMounted) return;
+    const onMsg = (e: MessageEvent) => {
+      if (typeof e.origin !== 'string' || !e.origin.includes('youtube')) return;
+      let data: unknown = e.data;
+      if (typeof data === 'string') {
+        try {
+          data = JSON.parse(data);
+        } catch {
+          return;
+        }
+      }
+      if (!data || typeof data !== 'object') return;
+      const msg = data as { event?: string; id?: string; info?: { playerState?: number } | number };
+      if (msg.id && msg.id !== playerIdRef.current) return;
+      if (msg.event === 'infoDelivery' && typeof msg.info === 'object' && msg.info?.playerState === 1) {
+        setClipPlaying(true);
+      } else if (msg.event === 'onStateChange' && msg.info === 1) {
+        setClipPlaying(true);
+      }
+    };
+    window.addEventListener('message', onMsg);
+    return () => window.removeEventListener('message', onMsg);
+  }, [clipMounted]);
+
+  const onIframeLoad = () => {
+    const win = iframeRef.current?.contentWindow;
+    if (!win) return;
+    try {
+      win.postMessage(JSON.stringify({ event: 'listening', id: playerIdRef.current, channel: 'widget' }), '*');
+      win.postMessage(JSON.stringify({ event: 'command', func: 'addEventListener', args: ['onStateChange'] }), '*');
+    } catch {
+      // ignore
+    }
+  };
+
   const toggleMute = () => {
+    if (!clipMounted) return;
     const nextMuted = !muted;
     setMuted(nextMuted);
+    setSoundToast(nextMuted ? 'Muted' : 'Sound on');
+    if (soundTimer.current) window.clearTimeout(soundTimer.current);
+    soundTimer.current = window.setTimeout(() => setSoundToast(null), 900);
     try {
       iframeRef.current?.contentWindow?.postMessage(
         JSON.stringify({ event: 'command', func: nextMuted ? 'mute' : 'unMute', args: '' }),
         '*',
       );
     } catch {
-      // ignore cross-origin postMessage errors
+      // ignore
     }
   };
 
-  const showFlash = (text: string) => {
-    setFlashStamp(text);
-    if (flashTimer.current) window.clearTimeout(flashTimer.current);
-    flashTimer.current = window.setTimeout(() => setFlashStamp(null), 820);
+  const triggerHeartBurst = () => {
+    setHeartBurstKey((k) => k + 1);
+    setHeartBump((k) => k + 1);
   };
 
   const commitHorizontal = (dir: 'left' | 'right') => {
     setClipMounted(false);
-    setClipReady(false);
+    setClipPlaying(false);
+    if (dir === 'right') triggerHeartBurst();
     const reduced = typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     const fire = () => {
       setFlyDir(null);
       setDx(0);
-      if (dir === 'right') onSwipeSeeLater();
+      if (dir === 'right') onSwipeLove();
       else onSwipeHate();
     };
     if (reduced) {
@@ -191,7 +241,7 @@ function FeedCardBase({
         try {
           e.currentTarget.setPointerCapture(e.pointerId);
         } catch {
-          // synthetic pointer event fallback
+          // ignore
         }
       } else {
         return;
@@ -240,15 +290,22 @@ function FeedCardBase({
     const dist = Math.hypot(deltaX, deltaY);
     const elapsed = performance.now() - p.startT;
 
-    // Double-tap on full-bleed banner → Love (+3)
+    // Single tap toggles clip sound (when playing); double-tap = Instagram Love heart burst
     if (p.axis === 'pending' && dist < 8 && elapsed < 360) {
       const now = performance.now();
-      if (now - lastTapRef.current < 290) {
+      if (now - lastTapRef.current < 270) {
+        if (tapTimerRef.current) window.clearTimeout(tapTimerRef.current);
         lastTapRef.current = 0;
-        onHeart('love');
-        showFlash('Loved');
+        triggerHeartBurst();
+        if (listState !== 'loved') onToggleLove();
       } else {
         lastTapRef.current = now;
+        if (clipPlaying) {
+          if (tapTimerRef.current) window.clearTimeout(tapTimerRef.current);
+          tapTimerRef.current = window.setTimeout(() => {
+            toggleMute();
+          }, 270);
+        }
       }
       setDx(0);
       return;
@@ -265,42 +322,31 @@ function FeedCardBase({
     setDx(0);
   };
 
-  const isLiked = listState === 'liked';
-  const isLoved = listState === 'loved';
-
-  const handleHeartClick = () => {
-    if (!isLiked && !isLoved) {
-      onHeart('like');
-      showFlash('Liked');
-    } else if (isLiked) {
-      onHeart('love');
-      showFlash('Loved');
-    } else {
-      onHeart('clear');
-      setFlashStamp(null);
-    }
-  };
+  const isLoved = listState === 'loved' || listState === 'liked';
+  const isSaved = listState === 'watch';
 
   const absX = Math.abs(dx);
-  const swipeDir: 'left' | 'right' | null = flyDir ?? (absX > 16 ? (dx > 0 ? 'right' : 'left') : null);
-  const swipeOpacity = flyDir ? 1 : Math.min(1, Math.max(0, (absX - 16) / (COMMIT_X - 16)));
+  const swipeDir: 'left' | 'right' | null = flyDir ?? (absX > 14 ? (dx > 0 ? 'right' : 'left') : null);
+  const swipeOpacity = flyDir ? 1 : Math.min(1, Math.max(0, (absX - 14) / (COMMIT_X - 14)));
   const cardTransform = flyDir
-    ? `translate3d(${flyDir === 'right' ? '115%' : '-115%'}, 0px, 0px) rotate(${flyDir === 'right' ? '10deg' : '-10deg'})`
+    ? `translate3d(${flyDir === 'right' ? '115%' : '-115%'}, 0px, 0px) rotate(${flyDir === 'right' ? '9deg' : '-9deg'})`
     : dx !== 0
-      ? `translate3d(${dx}px, 0px, 0px) rotate(${Math.max(-10, Math.min(10, dx * 0.035)).toFixed(2)}deg)`
+      ? `translate3d(${dx}px, 0px, 0px) rotate(${Math.max(-9, Math.min(9, dx * 0.032)).toFixed(2)}deg)`
       : 'translate3d(0px, 0px, 0px) rotate(0deg)';
   const cardTransition =
     dx !== 0 && !flyDir ? 'none' : `transform ${FLY_MS}ms cubic-bezier(0.22, 1, 0.36, 1)`;
 
-  const restingBadge = listState === 'watch' ? 'See Later' : listState === 'hated' ? 'Hated' : null;
+  const origin = typeof window !== 'undefined' ? encodeURIComponent(window.location.origin) : '';
   const clipSrc =
     clipMounted && videoKey
-      ? `https://www.youtube-nocookie.com/embed/${videoKey}?autoplay=1&mute=1&controls=0&rel=0&modestbranding=1&playsinline=1&loop=1&playlist=${videoKey}&start=${startSec}&enablejsapi=1`
+      ? `https://www.youtube-nocookie.com/embed/${videoKey}?autoplay=1&mute=1&controls=0&rel=0&modestbranding=1&iv_load_policy=3&fs=0&disablekb=1&playsinline=1&loop=1&playlist=${videoKey}&start=${startSec}&enablejsapi=1&origin=${origin}`
       : null;
+
+  const metaBits = [`${c.score}%`, m.year ? String(m.year) : '', fmtRuntime(m.runtime)].filter(Boolean).join(' · ');
 
   return (
     <section
-      className="snap-card relative h-full w-full select-none overflow-hidden bg-ink"
+      className="snap-card relative h-full w-full select-none overflow-hidden bg-[#0a0a0a]"
       style={{ touchAction: 'pan-y' }}
       aria-label={`${m.title}, ${c.score}% match`}
       data-index={index}
@@ -311,15 +357,15 @@ function FeedCardBase({
       onPointerCancel={(e) => finishPointer(e, true)}
     >
       <div
-        style={{ transform: cardTransform, transition: cardTransition, containerType: 'size' }}
-        className="relative h-full w-full overflow-hidden bg-ink"
+        style={{ transform: cardTransform, transition: cardTransition }}
+        className="relative h-full w-full overflow-hidden bg-[#0a0a0a]"
       >
-        {/* Full-bleed edge-to-edge poster backdrop (sole color on screen) */}
-        <div className="absolute inset-0 overflow-hidden bg-ink">
+        {/* Base Poster Layer — full-bleed crisp poster (softens into ambient cinema backdrop once clip plays) */}
+        <div className="absolute inset-0 overflow-hidden bg-[#0a0a0a]">
           {(!posterSrc || posterFailed || !posterLoaded) && (
-            <div className="grain absolute inset-0 flex flex-col justify-center px-8 text-center">
-              <span className="font-mono text-[12px] tracking-[0.18em] text-mute">{m.year || '—'}</span>
-              <span className="mt-2 text-balance text-[30px] font-semibold leading-tight tracking-[-0.02em] text-paper">
+            <div className="absolute inset-0 flex flex-col justify-center bg-[#141414] px-8 text-center">
+              <span className="text-[13px] font-medium text-white/50">{m.year || '—'}</span>
+              <span className="mt-2 text-balance text-[28px] font-semibold leading-tight tracking-[-0.02em] text-white">
                 {m.title}
               </span>
             </div>
@@ -333,140 +379,154 @@ function FeedCardBase({
               draggable={false}
               onLoad={() => setPosterLoaded(true)}
               onError={() => setPosterFailed(true)}
-              className={`absolute inset-0 h-full w-full object-cover transition-opacity duration-300 ${
-                posterLoaded ? 'opacity-100' : 'opacity-0'
-              }`}
-            />
-          )}
-
-          {/* Auto-playing movie clip after 1s dwell — cover-scaled over full vertical frame */}
-          {clipSrc && (
-            <iframe
-              ref={iframeRef}
-              src={clipSrc}
-              title={`${m.title} clip`}
-              allow="autoplay; encrypted-media; picture-in-picture"
-              tabIndex={-1}
-              aria-hidden="true"
-              onLoad={() => setClipReady(true)}
-              style={{
-                width: 'max(100cqw, calc(100cqh * 16 / 9))',
-                height: 'max(100cqh, calc(100cqw * 9 / 16))',
-              }}
-              className={`pointer-events-none absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 border-0 transition-opacity duration-500 ${
-                clipReady ? 'opacity-100' : 'opacity-0'
+              className={`absolute inset-0 h-full w-full object-cover transition-all duration-500 ${
+                posterLoaded ? (clipPlaying ? 'scale-110 opacity-30 blur-2xl' : 'scale-100 opacity-100') : 'opacity-0'
               }`}
             />
           )}
         </div>
 
-        {/* Horizontal swipe stamp */}
-        {swipeDir && swipeOpacity > 0.04 && (
+        {/* TikTok / IG Cinema Clip Window: centered widescreen frame with overscan cropping out YouTube top/bottom UI */}
+        {clipSrc && (
           <div
-            style={{ opacity: swipeOpacity }}
-            className={`pointer-events-none absolute top-28 z-30 ${
-              swipeDir === 'right' ? 'left-4 -rotate-6' : 'right-4 rotate-6'
+            className={`pointer-events-none absolute inset-0 z-10 flex items-center justify-center transition-opacity duration-500 ${
+              clipPlaying ? 'opacity-100' : 'opacity-0'
             }`}
           >
-            <span
-              className={`inline-block border-2 border-paper px-4 py-1.5 font-mono text-[13px] font-semibold uppercase tracking-[0.2em] ${
-                swipeDir === 'right' ? 'bg-paper text-ink' : 'bg-ink text-paper'
-              }`}
-            >
-              {swipeDir === 'right' ? 'See Later →' : '← Hate'}
+            <div className="relative aspect-[16/10] w-full overflow-hidden bg-black">
+              <iframe
+                ref={iframeRef}
+                src={clipSrc}
+                title={`${m.title} clip`}
+                allow="autoplay; encrypted-media; picture-in-picture"
+                tabIndex={-1}
+                aria-hidden="true"
+                onLoad={onIframeLoad}
+                style={{
+                  position: 'absolute',
+                  top: '-74px',
+                  left: '-24px',
+                  width: 'calc(100% + 48px)',
+                  height: 'calc(100% + 148px)',
+                }}
+                className="pointer-events-none border-0"
+              />
+            </div>
+          </div>
+        )}
+
+        {/* Instagram-style soft edge scrims — keeps video clean while making white text effortless to read */}
+        <div aria-hidden="true" className="reels-top-scrim pointer-events-none absolute inset-x-0 top-0 z-10 h-28" />
+        <div aria-hidden="true" className="reels-bottom-scrim pointer-events-none absolute inset-x-0 bottom-0 z-10 h-44" />
+
+        {/* Horizontal swipe indicator (Right = Loved Heart, Left = Hate) */}
+        {swipeDir && swipeOpacity > 0.05 && (
+          <div
+            style={{ opacity: swipeOpacity }}
+            className={`pointer-events-none absolute top-24 z-30 ${
+              swipeDir === 'right' ? 'left-5 -rotate-6' : 'right-5 rotate-6'
+            }`}
+          >
+            {swipeDir === 'right' ? (
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-heart px-4 py-1.5 text-[14px] font-semibold tracking-[-0.01em] text-white">
+                <IconHeart filled width={16} height={16} /> Loved
+              </span>
+            ) : (
+              <span className="inline-flex items-center rounded-full bg-black/80 px-4 py-1.5 text-[14px] font-semibold tracking-[-0.01em] text-white">
+                Hate
+              </span>
+            )}
+          </div>
+        )}
+
+        {/* Instagram center-screen Heart Burst */}
+        {heartBurstKey > 0 && (
+          <div key={heartBurstKey} className="pointer-events-none absolute inset-0 z-30 flex items-center justify-center">
+            <div className="heart-pop text-heart reels-icon-shadow">
+              <IconHeart filled width={96} height={96} strokeWidth={1.2} />
+            </div>
+          </div>
+        )}
+
+        {/* Subtle sound toast on tap */}
+        {soundToast && (
+          <div className="fade pointer-events-none absolute inset-x-0 top-20 z-30 flex justify-center">
+            <span className="rounded-full bg-black/65 px-3.5 py-1 text-[12px] font-medium text-white">
+              {soundToast}
             </span>
           </div>
         )}
 
-        {/* Transient center stamp (Liked / Loved / See Later / Hated) */}
-        {!swipeDir && (flashStamp || restingBadge) && (
-          <div className="fade pointer-events-none absolute inset-0 z-20 flex items-center justify-center bg-ink/45">
-            <span className="stamp border border-paper bg-ink px-5 py-2 font-mono text-[13px] uppercase tracking-[0.24em] text-paper">
-              {flashStamp ?? restingBadge}
-            </span>
-          </div>
-        )}
-
-        {/* Floating Reels-style Bottom-Left Movie Info Overlay (flat matte black plate, zero gradients) */}
-        <div className="absolute bottom-3.5 left-3 right-[72px] z-20">
-          <div className="rounded-[12px] border hairline bg-ink/85 px-3.5 py-2.5">
-            {avail?.pill && (
+        {/* Compact Instagram Reels Bottom-Left Caption (2 tight lines — never crowds the screen) */}
+        <div className="absolute bottom-4 left-4 right-[68px] z-20">
+          <div className="flex items-center gap-2">
+            <h2 className="truncate text-[18px] font-semibold leading-tight tracking-[-0.02em] text-white">
+              {m.title}
+            </h2>
+            {avail?.pill && (avail.status === 'home' || avail.status === 'vpn') && (
               <button
                 type="button"
                 onClick={onDetails}
-                className={`mb-1.5 inline-block max-w-full truncate border px-2.5 py-0.5 font-mono text-[11px] uppercase tracking-[0.06em] transition-colors ${
-                  highlightPill
-                    ? 'border-paper bg-paper text-ink'
-                    : avail.status === 'addon_trap'
-                      ? 'border-paper text-paper'
-                      : 'hairline text-mute hover:border-paper hover:text-paper'
-                }`}
+                className="shrink-0 rounded-full bg-white/95 px-2.5 py-0.5 text-[11px] font-medium text-[#111111]"
               >
-                {avail.pill}
+                {avail.pill.replace(/^[●⇄]\s*/, '')}
               </button>
             )}
-            <h2 className="truncate text-[19px] font-semibold leading-tight tracking-[-0.02em] text-paper">
-              {m.title}
-            </h2>
-            <p className="mt-0.5 font-mono text-[12px] uppercase tracking-[0.08em] text-paper">
-              {metaLine(m.year, m.runtime, c.score)}
-            </p>
-            <p className="mt-0.5 truncate font-mono text-[12px] text-mute">
-              <span className="text-paper">{c.aiReason ? 'AI ↳ ' : '↳ '}</span>
-              {why}
-            </p>
-            <div className="mt-1.5 flex items-center justify-between gap-2 font-mono text-[11px] uppercase tracking-[0.08em] text-mute">
-              <span className="truncate">← Hate · Scroll · See Later →</span>
-              {clipMounted && (
-                <span className="shrink-0 text-paper">● {m.clipKind === 'clip' ? 'Clip' : 'Preview'}</span>
-              )}
-            </div>
           </div>
+          <p className="mt-1 truncate text-[13px] font-medium tabular-nums text-white/85">
+            {metaBits}
+          </p>
+          <p className="mt-0.5 truncate text-[13px] text-white/70">{why}</p>
         </div>
 
-        {/* Floating Reels-style Right Rail: Sound (when clip active) + Heart + Info */}
-        <div className="absolute bottom-4 right-2.5 z-20 flex flex-col items-center gap-3">
-          {clipMounted && (
+        {/* Exact Instagram Reels Right Rail: Sound (when playing) · Heart (Loved) · Bookmark (Watch Later) · Info */}
+        <div className="absolute bottom-4 right-2.5 z-20 flex flex-col items-center gap-4">
+          {clipPlaying && (
             <button
               type="button"
               id={isCurrent ? 'btn-sound' : undefined}
               onClick={toggleMute}
               aria-label={muted ? 'Unmute clip' : 'Mute clip'}
-              className="group flex flex-col items-center gap-1"
+              className="reels-icon-shadow flex h-11 w-11 items-center justify-center rounded-full text-white transition-transform active:scale-90"
             >
-              <span
-                className={`flex h-11 w-11 items-center justify-center rounded-full border transition-colors group-active:scale-95 ${
-                  muted ? 'hairline bg-ink/85 text-paper group-hover:border-paper' : 'border-paper bg-paper text-ink'
-                }`}
-              >
-                {muted ? <IconVolumeOff width={18} height={18} /> : <IconVolume width={18} height={18} />}
-              </span>
-              <span className="rounded-full bg-ink/85 px-2 py-0.5 font-mono text-[11px] uppercase tracking-[0.06em] text-paper">
-                {muted ? 'Muted' : 'Sound'}
-              </span>
+              {muted ? <IconVolumeOff width={23} height={23} strokeWidth={1.8} /> : <IconVolume width={23} height={23} strokeWidth={1.8} />}
             </button>
           )}
 
           <button
             type="button"
             id={isCurrent ? 'btn-heart' : undefined}
-            onClick={handleHeartClick}
-            aria-label={isLoved ? 'Loved (tap to clear)' : isLiked ? 'Liked (tap again for Love)' : 'Like'}
-            className="group flex flex-col items-center gap-1"
+            onClick={() => {
+              if (!isLoved) triggerHeartBurst();
+              else setHeartBump((k) => k + 1);
+              onToggleLove();
+            }}
+            aria-label={isLoved ? 'Remove Loved' : 'Love movie'}
+            className="reels-icon-shadow flex h-11 w-11 items-center justify-center text-white transition-transform active:scale-90"
           >
-            <span
-              className={`flex h-11 w-11 items-center justify-center rounded-full border transition-colors group-active:scale-95 ${
-                isLoved
-                  ? 'border-paper bg-paper text-ink'
-                  : isLiked
-                    ? 'border-paper bg-ink/90 text-paper'
-                    : 'hairline bg-ink/85 text-paper group-hover:border-paper'
-              }`}
-            >
-              <IconHeart filled={isLiked || isLoved} width={19} height={19} />
+            <span key={heartBump} className={heartBump ? 'icon-bump' : undefined}>
+              <IconHeart
+                filled={isLoved}
+                width={28}
+                height={28}
+                strokeWidth={1.8}
+                className={isLoved ? 'text-heart' : 'text-white'}
+              />
             </span>
-            <span className="rounded-full bg-ink/85 px-2 py-0.5 font-mono text-[11px] uppercase tracking-[0.06em] text-paper">
-              {isLoved ? 'Loved' : isLiked ? 'Liked' : 'Like'}
+          </button>
+
+          <button
+            type="button"
+            id={isCurrent ? 'btn-bookmark' : undefined}
+            onClick={() => {
+              setBmBump((k) => k + 1);
+              onToggleBookmark();
+            }}
+            aria-label={isSaved ? 'Remove from Watch Later' : 'Save to Watch Later'}
+            className="reels-icon-shadow flex h-11 w-11 items-center justify-center text-white transition-transform active:scale-90"
+          >
+            <span key={bmBump} className={bmBump ? 'icon-bump' : undefined}>
+              <IconBookmark filled={isSaved} width={26} height={26} strokeWidth={1.8} />
             </span>
           </button>
 
@@ -475,14 +535,9 @@ function FeedCardBase({
             id={isCurrent ? 'btn-info' : undefined}
             onClick={onDetails}
             aria-label="Movie info"
-            className="group flex flex-col items-center gap-1"
+            className="reels-icon-shadow flex h-11 w-11 items-center justify-center text-white transition-transform active:scale-90"
           >
-            <span className="flex h-11 w-11 items-center justify-center rounded-full border hairline bg-ink/85 text-paper transition-colors group-hover:border-paper group-active:scale-95">
-              <IconInfo width={19} height={19} />
-            </span>
-            <span className="rounded-full bg-ink/85 px-2 py-0.5 font-mono text-[11px] uppercase tracking-[0.06em] text-paper">
-              Info
-            </span>
+            <IconInfo width={24} height={24} strokeWidth={1.8} />
           </button>
         </div>
       </div>

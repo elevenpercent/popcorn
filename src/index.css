@@ -1,14 +1,16 @@
 @import "tailwindcss";
 
-/* Strict monochrome design tokens. No accents, no gradients, no shadows. */
+/* Light-grey editorial palette: #EFEFEF canvas, #FFFFFF surfaces, #111111 text, #FF2D55 heart accent */
 @theme {
-  --color-ink: #000000;
-  --color-paper: #ffffff;
-  --color-mute: #888888;
-  --color-line: #222222;
-  --color-dim: #000000;
-  --font-sans: "Geist", ui-sans-serif, system-ui, -apple-system, sans-serif;
-  --font-mono: "Geist Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  --color-ink: #efefef;
+  --color-surface: #ffffff;
+  --color-paper: #111111;
+  --color-mute: #666666;
+  --color-line: #dcdcdc;
+  --color-dim: #e5e5e5;
+  --color-heart: #ff2d55;
+  --font-sans: "Geist", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-mono: "Geist", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
 }
 
 :root {
@@ -24,18 +26,13 @@ body,
 #root {
   height: 100dvh;
   margin: 0;
-  background: #000;
-  color: #fff;
+  background: #efefef;
+  color: #111111;
   overflow: hidden;
   overscroll-behavior: none;
   -webkit-tap-highlight-color: transparent;
   -webkit-font-smoothing: antialiased;
   font-family: var(--font-sans);
-}
-
-* {
-  box-shadow: none !important;
-  text-shadow: none !important;
 }
 
 button {
@@ -46,11 +43,11 @@ button {
 }
 
 ::selection {
-  background: #fff;
-  color: #000;
+  background: #111111;
+  color: #ffffff;
 }
 
-/* Vertical snap feed */
+/* Smooth vertical snap feed */
 .snap-feed {
   scroll-snap-type: y mandatory;
   overflow-y: scroll;
@@ -85,85 +82,100 @@ button {
     text-wrap: pretty;
   }
   :focus-visible {
-    outline: 1.5px solid #ffffff;
+    outline: 2px solid #111111;
     outline-offset: 2px;
   }
   .field:focus-visible {
     outline: none;
-    border-color: #ffffff;
+    border-color: #111111;
   }
 }
 
 @layer components {
   .hairline {
-    border-color: #222;
+    border-color: #dcdcdc;
   }
 
-  /* Monochrome tactile button */
+  /* Tactile pill button on light-grey canvas */
   .btn {
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    gap: 0.5rem;
-    height: 48px;
-    border: 1px solid #222;
+    gap: 0.45rem;
+    height: 44px;
+    border: 1px solid #d4d4d4;
     border-radius: 999px;
-    font-family: var(--font-mono);
-    font-size: 11px;
-    letter-spacing: 0.12em;
-    text-transform: uppercase;
-    color: #fff;
-    background: #000;
-    transition: transform 120ms ease, background-color 160ms ease, color 160ms ease, border-color 160ms ease;
+    font-family: var(--font-sans);
+    font-size: 13px;
+    font-weight: 500;
+    letter-spacing: -0.01em;
+    color: #111111;
+    background: #ffffff;
+    transition: transform 140ms cubic-bezier(0.22, 1, 0.36, 1), background-color 160ms ease, color 160ms ease, border-color 160ms ease;
   }
   .btn:active {
     transform: scale(0.96);
   }
   .btn:hover {
-    border-color: #fff;
+    border-color: #111111;
   }
   .btn-solid {
-    background: #fff;
-    color: #000;
-    border-color: #fff;
+    background: #111111;
+    color: #ffffff;
+    border-color: #111111;
+  }
+  .btn-solid:hover {
+    background: #222222;
+    border-color: #222222;
   }
   .btn:disabled {
-    opacity: 0.35;
+    opacity: 0.4;
     pointer-events: none;
   }
 
   .label {
-    font-family: var(--font-mono);
-    font-size: 11px;
-    letter-spacing: 0.1em;
-    text-transform: uppercase;
-    color: #888;
+    font-family: var(--font-sans);
+    font-size: 12px;
+    font-weight: 500;
+    letter-spacing: -0.005em;
+    color: #666666;
   }
 
   .field {
     width: 100%;
     height: 44px;
-    background: #000;
-    border: 1px solid #222;
-    border-radius: 10px;
-    padding: 0 12px;
-    font-family: var(--font-mono);
-    font-size: 13px;
-    color: #fff;
+    background: #ffffff;
+    border: 1px solid #d4d4d4;
+    border-radius: 12px;
+    padding: 0 13px;
+    font-family: var(--font-sans);
+    font-size: 14px;
+    color: #111111;
     outline: none;
     transition: border-color 150ms ease;
   }
   .field:focus {
-    border-color: #fff;
+    border-color: #111111;
   }
   .field::placeholder {
-    color: #888888;
+    color: #666666;
   }
 }
 
-/* Poster grain: subtle monochrome noise for texture on typographic posters */
+/* Subtle paper grain for missing-poster fallback */
 .grain {
-  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  0 0 0 0.07 0'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>");
+  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 0.04 0'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>");
+}
+
+/* Instagram-style Reels soft edge scrims */
+.reels-top-scrim {
+  background: linear-gradient(to bottom, rgba(0, 0, 0, 0.52) 0%, rgba(0, 0, 0, 0.16) 65%, transparent 100%);
+}
+.reels-bottom-scrim {
+  background: linear-gradient(to top, rgba(0, 0, 0, 0.84) 0%, rgba(0, 0, 0, 0.44) 55%, transparent 100%);
+}
+.reels-icon-shadow {
+  filter: drop-shadow(0 1px 6px rgba(0, 0, 0, 0.45));
 }
 
 @keyframes rise {
@@ -177,7 +189,7 @@ button {
   }
 }
 .rise {
-  animation: rise 260ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+  animation: rise 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 @keyframes fade {
@@ -189,7 +201,7 @@ button {
   }
 }
 .fade {
-  animation: fade 220ms ease both;
+  animation: fade 200ms ease both;
 }
 
 @keyframes sheet {
@@ -201,13 +213,13 @@ button {
   }
 }
 .sheet {
-  animation: sheet 300ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+  animation: sheet 280ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 @keyframes stamp {
   0% {
     opacity: 0;
-    transform: scale(1.4);
+    transform: scale(1.25);
   }
   60% {
     opacity: 1;
@@ -218,16 +230,58 @@ button {
   }
 }
 .stamp {
-  animation: stamp 420ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+  animation: stamp 360ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* Instagram center heart burst */
+@keyframes heartPop {
+  0% {
+    opacity: 0;
+    transform: scale(0.35) rotate(-10deg);
+  }
+  26% {
+    opacity: 1;
+    transform: scale(1.18) rotate(5deg);
+  }
+  46% {
+    opacity: 1;
+    transform: scale(0.96) rotate(-2deg);
+  }
+  68% {
+    opacity: 1;
+    transform: scale(1.02) rotate(0deg);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.22) translateY(-18px);
+  }
+}
+.heart-pop {
+  animation: heartPop 760ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes iconBump {
+  0% {
+    transform: scale(1);
+  }
+  45% {
+    transform: scale(1.28);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+.icon-bump {
+  animation: iconBump 280ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 @keyframes blink {
   50% {
-    opacity: 0.2;
+    opacity: 0.25;
   }
 }
 .blink {
-  animation: blink 1.2s steps(2) infinite;
+  animation: blink 1.2s ease-in-out infinite;
 }
 
 @media (prefers-reduced-motion: reduce) {
