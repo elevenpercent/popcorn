@@ -323,7 +323,7 @@ export const SwipeDeck = forwardRef<SwipeDeckHandle, SwipeDeckProps>(function Sw
               touchAction: isTop ? 'none' : 'auto',
               willChange: isTop ? 'transform' : undefined,
             }}
-            className={`absolute inset-0 flex flex-col overflow-hidden rounded-[14px] border bg-ink ${activeBorder} ${
+            className={`absolute inset-0 flex flex-col overflow-hidden rounded-[20px] border bg-surface ${activeBorder} ${
               isTop ? 'z-10 cursor-grab active:cursor-grabbing' : 'pointer-events-none z-0'
             }`}
           >
@@ -333,11 +333,11 @@ export const SwipeDeck = forwardRef<SwipeDeckHandle, SwipeDeckProps>(function Sw
               style={{ containerType: 'size' }}
             >
               <div className="relative" style={{ width: 'min(100cqw, calc(100cqh * 2 / 3))' }}>
-                <Poster movie={m} eager className="w-full rounded-[6px]" />
+                <Poster movie={m} eager className="w-full rounded-[12px]" />
 
                 {isTop && modeBanner && stampOpacity < 0.2 && (
                   <div className="pointer-events-none absolute inset-x-2 top-2.5 flex justify-center">
-                    <span className="border border-paper bg-ink px-3 py-1 font-mono text-[11px] uppercase tracking-[0.14em] text-paper">
+                    <span className="rounded-full bg-paper px-3 py-1 text-[11px] font-semibold tracking-[0.04em] text-surface">
                       {modeBanner}
                     </span>
                   </div>
@@ -355,8 +355,8 @@ export const SwipeDeck = forwardRef<SwipeDeckHandle, SwipeDeckProps>(function Sw
                     }`}
                   >
                     <span
-                      className={`inline-block border-2 border-paper px-3.5 py-1.5 font-mono text-[13px] font-semibold uppercase tracking-[0.22em] ${
-                        gesture.dir === 'left' ? 'bg-ink text-paper' : 'bg-paper text-ink'
+                      className={`inline-block rounded-full border-2 border-paper px-4 py-1.5 text-[13px] font-semibold tracking-[0.08em] ${
+                        gesture.dir === 'left' ? 'bg-surface text-paper' : 'bg-paper text-surface'
                       }`}
                     >
                       {stampLabel}
@@ -366,7 +366,7 @@ export const SwipeDeck = forwardRef<SwipeDeckHandle, SwipeDeckProps>(function Sw
               </div>
             </div>
 
-            {/* Crisp monochrome card metadata footer */}
+            {/* Crisp card metadata footer */}
             <div className="flex shrink-0 items-end gap-3 border-t hairline px-4 py-3">
               <div className="min-w-0 flex-1">
                 {avail?.pill && (
@@ -374,34 +374,38 @@ export const SwipeDeck = forwardRef<SwipeDeckHandle, SwipeDeckProps>(function Sw
                     type="button"
                     tabIndex={isTop ? 0 : -1}
                     onClick={() => onDetails(c)}
-                    className={`mb-1.5 inline-block max-w-full truncate border px-2.5 py-1 font-mono text-[11px] uppercase tracking-[0.06em] transition-colors ${
+                    className={`mb-1.5 inline-flex max-w-full items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-medium transition-colors ${
                       highlightPill
-                        ? 'border-paper bg-paper text-ink'
-                        : avail.status === 'addon_trap'
-                          ? 'border-paper text-paper'
-                          : 'hairline text-mute hover:border-mute hover:text-paper'
+                        ? 'bg-paper text-surface'
+                        : 'bg-ink text-paper hover:bg-ink/80'
                     }`}
                   >
-                    {avail.pill}
+                    {avail.logoUrl && (
+                      <img
+                        src={avail.logoUrl}
+                        alt=""
+                        className="h-3.5 w-3.5 shrink-0 rounded-[3px] object-cover"
+                      />
+                    )}
+                    <span className="truncate">{avail.pill.replace(/^[●⇄]\s*/, '')}</span>
                   </button>
                 )}
-                <h2 className="truncate text-[20px] font-semibold leading-tight tracking-[-0.02em]">{m.title}</h2>
-                <p className="mt-1 font-mono text-[12px] uppercase tracking-[0.08em] text-paper/90">
+                <h2 className="truncate text-[19px] font-semibold leading-tight tracking-[-0.02em] text-paper">
+                  {m.title}
+                </h2>
+                <p className="mt-1 text-[12px] font-medium tabular-nums text-mute">
                   {metaLine(m.year, m.runtime, c.score)}
                 </p>
-                <p className="mt-0.5 truncate font-mono text-[12px] text-mute">
-                  <span className="text-paper/60">{c.aiReason ? 'AI ↳ ' : '↳ '}</span>
-                  {why}
-                </p>
+                <p className="mt-0.5 truncate text-[12px] text-mute">{why}</p>
               </div>
               <button
                 type="button"
                 tabIndex={isTop ? 0 : -1}
                 onClick={() => onDetails(c)}
                 aria-label="Details"
-                className="mb-0.5 flex h-11 w-11 shrink-0 items-center justify-center rounded-full border hairline text-paper transition-colors hover:border-paper active:scale-95"
+                className="mb-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-ink text-paper transition-colors hover:bg-paper hover:text-surface active:scale-95"
               >
-                <IconInfo width={19} height={19} />
+                <IconInfo width={18} height={18} />
               </button>
             </div>
           </article>

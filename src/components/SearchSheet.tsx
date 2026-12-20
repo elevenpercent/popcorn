@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import type { ExplicitAction, Movie } from '../types';
+import type { ExplicitAction, Movie, ThemeFilter } from '../types';
 import { useApp } from '../state/AppContext';
 import { searchMovies } from '../api/tmdb';
 import { FALLBACK_CATALOG } from '../data/fallbackCatalog';
@@ -8,7 +8,15 @@ import { Poster } from './Poster';
 import { DetailsSheet } from './DetailsSheet';
 import { IconBookmark, IconHeart, IconThumb } from './Icons';
 
-export function SearchSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
+export function SearchSheet({
+  open,
+  onClose,
+  onExploreTheme,
+}: {
+  open: boolean;
+  onClose: () => void;
+  onExploreTheme?: (theme: ThemeFilter) => void;
+}) {
   const { settings, lists, act } = useApp();
   const [query, setQuery] = useState('');
   const [results, setResults] = useState<Movie[]>([]);
@@ -118,7 +126,19 @@ export function SearchSheet({ open, onClose }: { open: boolean; onClose: () => v
           </ul>
         </div>
       </Sheet>
-      <DetailsSheet movie={details} onClose={() => setDetails(null)} />
+      <DetailsSheet
+        movie={details}
+        onClose={() => setDetails(null)}
+        onExploreTheme={
+          onExploreTheme
+            ? (theme) => {
+                setDetails(null);
+                onClose();
+                onExploreTheme(theme);
+              }
+            : undefined
+        }
+      />
     </>
   );
 }

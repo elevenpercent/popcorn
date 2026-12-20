@@ -35,6 +35,7 @@ export interface TmdbListItem {
 interface TmdbProviderObj {
   provider_id: number;
   provider_name: string;
+  logo_path?: string | null;
 }
 
 interface TmdbRegionProviders {
@@ -177,12 +178,21 @@ interface TmdbDetail {
   credits?: { cast: { name: string; order: number }[]; crew: { name: string; job: string }[] };
   'watch/providers'?: { results?: Record<string, TmdbRegionProviders> };
   videos?: { results?: { site: string; type: string; key: string; official?: boolean }[] };
+  reviews?: {
+    results?: {
+      id: string;
+      author: string;
+      author_details?: { name?: string; username?: string; rating?: number | null };
+      content: string;
+      created_at?: string;
+    }[];
+  };
 }
 
-/** Single-call detail fetch including keywords, credits, 100+ country watch/providers, and YouTube trailer. */
+/** Single-call detail fetch including keywords, credits, 100+ country watch/providers, YouTube clips, and reviews. */
 export async function movieDetail(key: string, id: number): Promise<Movie> {
   const d = await tmdb<TmdbDetail>(key, `/movie/${id}`, {
-    append_to_response: 'keywords,credits,watch/providers,videos',
+    append_to_response: 'keywords,credits,watch/providers,videos,reviews',
   });
   const yt = (d.videos?.results ?? []).filter((v) => v.site === 'YouTube' && v.key);
   const byType = (type: string) => {
@@ -195,6 +205,17 @@ export async function movieDetail(key: string, id: number): Promise<Movie> {
   const bestClip = clip ?? teaser ?? officialTrailer;
   const clipKind: Movie['clipKind'] = clip ? 'clip' : teaser ? 'teaser' : officialTrailer ? 'trailer' : null;
 
+  const reviews = (d.reviews?.results ?? [])
+    .filter((r) => r.content && r.content.trim().length > 24)
+    .slice(0, 4)
+    .map((r) => ({
+      id: r.id,
+      author: r.author_details?.name || r.author || r.author_details?.username || 'Viewer',
+      rating: typeof r.author_details?.rating === 'number' ? r.author_details.rating : null,
+      content: r.content.trim(),
+      createdAt: r.created_at ? r.created_at.slice(0, 10) : '',
+    }));
+
   return {
     id: d.id,
     title: d.title,
@@ -204,7 +225,7 @@ export async function movieDetail(key: string, id: number): Promise<Movie> {
     backdropPath: d.backdrop_path ?? null,
     overview: d.overview,
     genres: d.genres.map((g) => g.id),
-    keywords: (d.keywords?.keywords ?? []).slice(0, 12).map((k) => ({ id: k.id, name: k.name.toLowerCase() })),
+    keywords: (d.keywords?.keywords ?? []).slice(0, 14).map((k) => ({ id: k.id, name: k.name.toLowerCase() })),
     director: d.credits?.crew.find((c) => c.job === 'Director')?.name ?? null,
     cast: (d.credits?.cast ?? [])
       .sort((a, b) => a.order - b.order)
@@ -217,5 +238,6 @@ export async function movieDetail(key: string, id: number): Promise<Movie> {
     trailerKey: officialTrailer ? officialTrailer.key : null,
     clipKey: bestClip ? bestClip.key : null,
     clipKind,
+    reviews,
   };
 }

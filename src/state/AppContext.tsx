@@ -131,15 +131,20 @@ export function AppProvider({ children }: { children: ReactNode }) {
   /** Ensure full metadata (keywords + credits + 100+ country providers + trailer), cached in IndexedDB. */
   const hydrate = useCallback(async (movie: Movie): Promise<Movie> => {
     const hasKey = !!settingsRef.current.tmdbKey;
-    if (movie.detailed && (!hasKey || movie.watchProviders)) return movie;
+    if (movie.detailed && (!hasKey || (movie.watchProviders && movie.reviews !== undefined))) return movie;
     const cached = await store.getMovie(movie.id);
-    if (cached?.detailed && (!hasKey || cached.watchProviders)) return cached;
+    if (cached?.detailed && (!hasKey || (cached.watchProviders && cached.reviews !== undefined))) return cached;
     const fb = FALLBACK_BY_ID.get(movie.id);
     const key = settingsRef.current.tmdbKey;
     if (!key) return fb ?? movie;
     try {
       const full = await movieDetail(key, movie.id);
       await store.putMovies([full]);
+      setMovies((prev) => {
+        const next = new Map(prev);
+        next.set(full.id, full);
+        return next;
+      });
       return full;
     } catch {
       return fb ?? movie;

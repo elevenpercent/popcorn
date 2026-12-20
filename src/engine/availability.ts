@@ -9,6 +9,7 @@ import {
   SERVICE_BY_ID,
   friendlyProviderName,
   isAddonChannelId,
+  providerLogoUrl,
 } from '../data/providers';
 
 export type AvailabilityStatus =
@@ -24,6 +25,7 @@ export interface AvailabilityBadge {
   status: AvailabilityStatus;
   pill: string;
   serviceLabel?: string;
+  logoUrl?: string | null;
   region?: string;
   isVpnHop?: boolean;
 }
@@ -31,11 +33,13 @@ export interface AvailabilityBadge {
 export interface ProviderRow {
   id: number;
   name: string;
+  logoUrl: string | null;
   owned: boolean;
 }
 
 export interface VpnHopRow {
   serviceName: string;
+  logoUrl: string | null;
   owned: boolean;
   countries: string[];
 }
@@ -99,20 +103,20 @@ export function providerSetsForRegion(cfg: StreamingConfig, region: string, isVp
   return { sub, free, rentBuy };
 }
 
-function matchRegion(movie: Movie, region: string, sets: RegionSets): { label: string; kind: 'sub' | 'free' | 'rentBuy' } | null {
+function matchRegion(movie: Movie, region: string, sets: RegionSets): { id: number; label: string; kind: 'sub' | 'free' | 'rentBuy' } | null {
   const rp = movie.watchProviders?.[region];
   if (!rp) return null;
   for (const id of rp.sub ?? []) {
     const label = sets.sub.get(id);
-    if (label) return { label, kind: 'sub' };
+    if (label) return { id, label, kind: 'sub' };
   }
   for (const id of rp.free ?? []) {
     const label = sets.free.get(id);
-    if (label) return { label, kind: 'free' };
+    if (label) return { id, label, kind: 'free' };
   }
   for (const id of rp.rentBuy ?? []) {
     const label = sets.rentBuy.get(id);
-    if (label) return { label, kind: 'rentBuy' };
+    if (label) return { id, label, kind: 'rentBuy' };
   }
   return null;
 }
@@ -134,6 +138,7 @@ export function resolveAvailability(movie: Movie, cfg: StreamingConfig): Availab
         status: 'home',
         pill: `● ${homeHit.label.toUpperCase()} · ${cfg.country}`,
         serviceLabel: homeHit.label,
+        logoUrl: providerLogoUrl(homeHit.id),
         region: cfg.country,
       };
     }
@@ -147,6 +152,7 @@ export function resolveAvailability(movie: Movie, cfg: StreamingConfig): Availab
             status: 'vpn',
             pill: `⇄ VPN → ${hub} · ${hit.label.toUpperCase()}`,
             serviceLabel: hit.label,
+            logoUrl: providerLogoUrl(hit.id),
             region: hub,
             isVpnHop: true,
           };
@@ -228,30 +234,44 @@ export function inspectMovieStreaming(movie: Movie, cfg: StreamingConfig): Strea
   const home = wp[cfg.country] ?? {};
   const homeSets = providerSetsForRegion(cfg, cfg.country, false);
 
+  const toRow = (id: number, owned: boolean): ProviderRow | null => {
+    const name = friendlyProviderName(id);
+    if (!name) return null;
+    return { id, name, logoUrl: providerLogoUrl(id), owned };
+  };
+
   const homeIncluded: ProviderRow[] = [];
   const homeAddons: ProviderRow[] = [];
   for (const id of home.sub ?? []) {
-    const owned = homeSets.sub.has(id);
-    const row = { id, name: friendlyProviderName(id), owned };
+    const row = toRow(id, homeSets.sub.has(id));
+    if (!row) continue;
     if (id !== 2243 && isAddonChannelId(id)) homeAddons.push(row);
     else homeIncluded.push(row);
   }
-  const homeFree: ProviderRow[] = (home.free ?? []).map((id) => ({
-    id,
-    name: friendlyProviderName(id),
-    owned: homeSets.free.has(id),
-  }));
-  const homeRentBuy: ProviderRow[] = (home.rentBuy ?? []).map((id) => ({
-    id,
-    name: friendlyProviderName(id),
-    owned: homeSets.rentBuy.has(id),
-  }));
+  const dedupeRows = (rows: ProviderRow[]): ProviderRow[] => {
+    const seen = new Set<string>();
+    const out: ProviderRow[] = [];
+    for (const r of rows) {
+      const key = r.name.toLowerCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push(r);
+    }
+    return out;
+  };
+
+  const homeFree: ProviderRow[] = dedupeRows(
+    (home.free ?? []).map((id) => toRow(id, homeSets.free.has(id))).filter((r): r is ProviderRow => !!r),
+  );
+  const homeRentBuy: ProviderRow[] = dedupeRows(
+    (home.rentBuy ?? []).map((id) => toRow(id, homeSets.rentBuy.has(id))).filter((r): r is ProviderRow => !!r),
+  );
 
   // Global VPN Hop scan across user's hubs + major international hubs
   const scanCountries = Array.from(new Set([...allowedVpnCountries(cfg), ...DEFAULT_VPN_HUBS])).filter(
     (c) => c !== cfg.country,
   );
-  const hopMap = new Map<string, { owned: boolean; countries: Set<string> }>();
+  const hopMap = new Map<string, { owned: boolean; logoUrl: string | null; countries: Set<string> }>();
   for (const country of scanCountries) {
     const subs = wp[country]?.sub ?? [];
     const vpnSets = providerSetsForRegion(cfg, country, true);
@@ -260,8 +280,10 @@ export function inspectMovieStreaming(movie: Movie, cfg: StreamingConfig): Strea
       const owned = vpnSets.sub.has(id);
       if (!owned && !MAJOR_SCAN_IDS.has(id)) continue;
       const name = friendlyProviderName(id);
-      const entry = hopMap.get(name) ?? { owned: false, countries: new Set<string>() };
+      if (!name) continue;
+      const entry = hopMap.get(name) ?? { owned: false, logoUrl: providerLogoUrl(id), countries: new Set<string>() };
       entry.owned = entry.owned || owned;
+      if (!entry.logoUrl) entry.logoUrl = providerLogoUrl(id);
       entry.countries.add(country);
       hopMap.set(name, entry);
     }
@@ -269,13 +291,21 @@ export function inspectMovieStreaming(movie: Movie, cfg: StreamingConfig): Strea
   const vpnHops: VpnHopRow[] = Array.from(hopMap.entries())
     .map(([serviceName, data]) => ({
       serviceName,
+      logoUrl: data.logoUrl,
       owned: data.owned,
       countries: Array.from(data.countries),
     }))
     .sort((a, b) => Number(b.owned) - Number(a.owned) || b.countries.length - a.countries.length)
     .slice(0, 6);
 
-  return { region: cfg.country, homeIncluded, homeAddons, homeFree, homeRentBuy, vpnHops };
+  return {
+    region: cfg.country,
+    homeIncluded: dedupeRows(homeIncluded),
+    homeAddons: dedupeRows(homeAddons),
+    homeFree,
+    homeRentBuy,
+    vpnHops,
+  };
 }
 
 function monetizationTypes(cfg: StreamingConfig): string {

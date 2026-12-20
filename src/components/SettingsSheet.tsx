@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { StreamingConfig } from '../types';
 import { useApp } from '../state/AppContext';
-import { COUNTRIES, DEFAULT_VPN_HUBS, EXACT_PROVIDERS, countryName } from '../data/providers';
+import { COUNTRIES, DEFAULT_VPN_HUBS, EXACT_PROVIDERS, countryName, serviceLogoUrl } from '../data/providers';
 import { Sheet } from './Sheet';
 import { IconCheck } from './Icons';
 
@@ -271,17 +271,31 @@ export function SettingsSheet({ open, onClose }: { open: boolean; onClose: () =>
                 <div className="flex flex-wrap gap-1.5">
                   {subscriptionProviders.map((p) => {
                     const on = draft.services.includes(p.id);
+                    const logo = serviceLogoUrl(p.id);
                     return (
                       <button
                         key={p.id}
                         type="button"
                         onClick={() => toggleService(p.id)}
-                        className={`inline-flex h-9 items-center gap-1.5 rounded-full px-3.5 text-[12px] font-medium transition-colors ${
+                        className={`inline-flex h-9 items-center gap-1.5 rounded-full ${logo ? 'pl-2' : 'pl-3.5'} pr-3.5 text-[12px] font-medium transition-colors ${
                           on ? 'bg-paper text-surface' : 'bg-surface text-paper hover:border-paper'
                         }`}
                       >
-                        {on && <IconCheck width={13} height={13} />}
+                        {logo ? (
+                          <img
+                            src={logo}
+                            alt=""
+                            aria-hidden="true"
+                            onError={(e) => {
+                              e.currentTarget.style.display = 'none';
+                            }}
+                            className="h-5 w-5 rounded-[5px] object-cover"
+                          />
+                        ) : (
+                          on && <IconCheck width={13} height={13} />
+                        )}
                         <span>{p.shortLabel ?? p.label}</span>
+                        {logo && on && <IconCheck width={12} height={12} />}
                       </button>
                     );
                   })}

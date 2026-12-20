@@ -20,6 +20,7 @@ interface FeedCardProps {
   onToggleBookmark: () => void;
   onUnmuteSignal: () => void;
   onHesitateSignal: () => void;
+  onScrollLock: (locked: boolean) => void;
   onDetails: () => void;
 }
 
@@ -31,9 +32,8 @@ interface PickerState {
   pick: PickerPick;
 }
 
-const ENGAGE_X = 34; // horizontal distance where the split-color side zone appears
-const COMMIT_X = 64; // release threshold (or quick flick)
-const TILT_Y = 22; // vertical thumb tilt while holding to choose top vs bottom half
+const ENGAGE_X = 30; // horizontal distance where the split-color side zone appears
+const COMMIT_X = 60; // release threshold (or quick flick)
 const FLICK_VX = 0.45;
 
 function FeedCardBase({
@@ -50,6 +50,7 @@ function FeedCardBase({
   onToggleBookmark,
   onUnmuteSignal,
   onHesitateSignal,
+  onScrollLock,
   onDetails,
 }: FeedCardProps) {
   const m = c.movie;
@@ -59,6 +60,8 @@ function FeedCardBase({
   const videoKey = m.clipKey ?? m.trailerKey ?? null;
   const startSec = m.clipKind === 'clip' ? 0 : 14;
 
+  const sectionRef = useRef<HTMLElement>(null);
+  const cardRef = useRef<HTMLDivElement>(null);
   const [picker, setPicker] = useState<PickerState | null>(null);
   const [posterFailed, setPosterFailed] = useState(false);
   const [posterLoaded, setPosterLoaded] = useState(false);
@@ -82,7 +85,7 @@ function FeedCardBase({
     id: number;
     startX: number;
     startY: number;
-    anchorY: number;
+    midY: number;
     startT: number;
     lastX: number;
     lastT: number;
@@ -95,7 +98,15 @@ function FeedCardBase({
   const tapTimerRef = useRef<number | null>(null);
   const soundTimer = useRef<number | null>(null);
 
+  const resetLean = (animate = true) => {
+    const el = cardRef.current;
+    if (!el) return;
+    el.style.transition = animate ? 'transform 220ms cubic-bezier(0.22, 1, 0.36, 1)' : 'none';
+    el.style.transform = 'translate3d(0px, 0px, 0px) rotate(0deg)';
+  };
+
   useEffect(() => {
+    resetLean(false);
     setPicker(null);
     setPosterFailed(false);
     setPosterLoaded(false);
@@ -104,11 +115,12 @@ function FeedCardBase({
     setSoundToast(null);
     unmuteLoggedRef.current = false;
     return () => {
+      onScrollLock(false);
       if (tapTimerRef.current) window.clearTimeout(tapTimerRef.current);
       if (soundTimer.current) window.clearTimeout(soundTimer.current);
       if (revealTimer.current) window.clearTimeout(revealTimer.current);
     };
-  }, [m.id]);
+  }, [m.id, onScrollLock]);
 
   const clipActive = isCurrent && feedActive && !detailsOpen && !!videoKey;
 
@@ -236,19 +248,21 @@ function FeedCardBase({
     setHeartBump((k) => k + 1);
   };
 
-  /* -------- Static-reel swipe-and-hold split-color side picker -------- */
+  /* -------- Gentle reel lean + vertical scroll lock + 50/50 split-color side picker -------- */
 
   const onPointerDown = (e: React.PointerEvent<HTMLElement>) => {
     if (e.pointerType === 'mouse' && e.button !== 0) return;
     const target = e.target as HTMLElement | null;
     if (target?.closest('button, a')) return;
 
+    const rect = sectionRef.current?.getBoundingClientRect();
+    const midY = rect ? rect.top + rect.height / 2 : window.innerHeight / 2;
     const now = performance.now();
     ptr.current = {
       id: e.pointerId,
       startX: e.clientX,
       startY: e.clientY,
-      anchorY: e.clientY,
+      midY,
       startT: now,
       lastX: e.clientX,
       lastT: now,
@@ -276,7 +290,8 @@ function FeedCardBase({
       }
       if (absX > 9 && absX > absY * 1.1) {
         p.axis = 'x';
-        p.anchorY = e.clientY;
+        // Lock vertical feed scrolling so moving thumb up/down chooses cleanly without moving the reel vertically
+        onScrollLock(true);
         try {
           e.currentTarget.setPointerCapture(e.pointerId);
         } catch {
@@ -296,16 +311,22 @@ function FeedCardBase({
     p.lastX = e.clientX;
     p.lastT = now;
 
-    // Reel stays 100% static — only the split-color side zone responds
+    // Subtle 120fps horizontal lean/tilt (pure X, zero vertical drift)
+    const el = cardRef.current;
+    if (el) {
+      const leanX = Math.sign(deltaX) * Math.min(34, absX * 0.24);
+      const leanRot = Math.max(-3.6, Math.min(3.6, leanX * 0.1));
+      el.style.transition = 'none';
+      el.style.transform = `translate3d(${leanX.toFixed(1)}px, 0px, 0px) rotate(${leanRot.toFixed(2)}deg)`;
+    }
+
+    // True 50/50 WYSIWYG split: thumb above the middle divider line = top half, below = bottom half
     if (absX >= ENGAGE_X) {
       const side: PickerSide = deltaX > 0 ? 'right' : 'left';
-      if (!p.engaged) {
-        p.engaged = true;
-        p.anchorY = e.clientY;
-      }
-      const relY = e.clientY - p.anchorY;
+      p.engaged = true;
+      const inBottomHalf = e.clientY >= p.midY;
       const pick: PickerPick =
-        side === 'right' ? (relY >= TILT_Y ? 'like' : 'love') : relY >= TILT_Y ? 'meh' : 'hate';
+        side === 'right' ? (inBottomHalf ? 'like' : 'love') : inBottomHalf ? 'meh' : 'hate';
 
       if (pick !== p.lastPick) {
         p.lastPick = pick;
@@ -321,6 +342,7 @@ function FeedCardBase({
     const p = ptr.current;
     if (!p || p.id !== e.pointerId) return;
     ptr.current = null;
+    onScrollLock(false);
     try {
       if (e.currentTarget.hasPointerCapture(e.pointerId)) {
         e.currentTarget.releasePointerCapture(e.pointerId);
@@ -331,6 +353,7 @@ function FeedCardBase({
 
     if (cancelled) {
       setPicker(null);
+      resetLean(true);
       return;
     }
 
@@ -356,6 +379,7 @@ function FeedCardBase({
           }, 270);
         }
       }
+      resetLean(false);
       return;
     }
 
@@ -364,8 +388,10 @@ function FeedCardBase({
       const isFlick = absX >= 32 && Math.abs(p.vx) >= FLICK_VX && Math.sign(p.vx) === Math.sign(deltaX);
       if (absX >= COMMIT_X || isFlick) {
         const side: PickerSide = deltaX > 0 ? 'right' : 'left';
-        const chosen: ExplicitAction = p.lastPick ?? (side === 'right' ? 'love' : 'hate');
+        const chosen: ExplicitAction =
+          p.engaged && p.lastPick ? p.lastPick : side === 'right' ? 'love' : 'hate';
         setPicker(null);
+        resetLean(true);
         if (chosen === 'love') triggerHeartBurst();
         onSwipeAction(chosen);
         return;
@@ -376,10 +402,10 @@ function FeedCardBase({
     }
 
     setPicker(null);
+    resetLean(true);
   };
 
   const isLoved = listState === 'loved' || listState === 'liked';
-  // If you loved/liked/rated a film, you watched it
   const isWatched =
     listState === 'watched' ||
     listState === 'loved' ||
@@ -392,8 +418,9 @@ function FeedCardBase({
 
   return (
     <section
+      ref={sectionRef}
       className="snap-card relative h-full w-full select-none overflow-hidden bg-[#0a0a0a]"
-      style={{ touchAction: 'pan-y' }}
+      style={{ touchAction: picker ? 'none' : 'pan-y' }}
       aria-label={`${m.title}, ${c.score}% match`}
       data-index={index}
       data-card-id={m.id}
@@ -402,8 +429,12 @@ function FeedCardBase({
       onPointerUp={(e) => finishPointer(e, false)}
       onPointerCancel={(e) => finishPointer(e, true)}
     >
-      {/* Static Reel Canvas */}
-      <div className="relative h-full w-full overflow-hidden bg-[#0a0a0a]">
+      {/* Reel Canvas (subtly leans horizontally while swiping, locked vertically) */}
+      <div
+        ref={cardRef}
+        style={{ willChange: 'transform' }}
+        className="relative h-full w-full overflow-hidden bg-[#0a0a0a]"
+      >
         {/* Ambient blurred cinema backdrop */}
         <div className="absolute inset-0 overflow-hidden bg-[#0a0a0a]">
           {(!posterSrc || posterFailed || !posterLoaded) && !videoKey && (
@@ -496,8 +527,11 @@ function FeedCardBase({
                 {m.title}
               </h2>
               {avail?.pill && (avail.status === 'home' || avail.status === 'vpn') && (
-                <span className="shrink-0 rounded-full bg-white/95 px-2.5 py-0.5 text-[11px] font-medium text-[#111111]">
-                  {avail.pill.replace(/^[●⇄]\s*/, '')}
+                <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-white/95 py-0.5 pl-1 pr-2 text-[11px] font-medium text-[#111111]">
+                  {avail.logoUrl && (
+                    <img src={avail.logoUrl} alt="" aria-hidden="true" className="h-4 w-4 rounded-[4px] object-cover" />
+                  )}
+                  <span>{avail.pill.replace(/^[●⇄]\s*/, '')}</span>
                 </span>
               )}
             </div>

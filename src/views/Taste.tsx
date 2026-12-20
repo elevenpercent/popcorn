@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import type { ExplicitAction, ListName, Movie, TasteProfile } from '../types';
+import type { ExplicitAction, ListName, Movie, TasteProfile, ThemeFilter } from '../types';
 import { useApp } from '../state/AppContext';
 import { predictFavoriteCombos, scoreMovie, topTags } from '../engine/algo';
 import { hasActiveProviderFilter, hasSelectedServices, resolveAvailability } from '../engine/availability';
@@ -48,15 +48,19 @@ function computeArchetype(profile: TasteProfile): { name: string; subtitle: stri
 
 export function Taste({
   onSettings,
+  onOpenTonight,
   onOpenRoom,
+  onExploreTheme,
 }: {
   streamLabel: string;
   onSettings: () => void;
+  onOpenTonight: () => void;
   onOpenRoom: () => void;
+  onExploreTheme?: (theme: ThemeFilter) => void;
 }) {
   const { lists, moviesIn, profile, settings } = useApp();
   const [section, setSection] = useState<SectionTab>('watch');
-  const [ratedSub, setRatedSub] = useState<'loved' | 'watched' | 'hated'>('loved');
+  const [ratedSub, setRatedSub] = useState<'loved' | 'liked' | 'watched' | 'hated'>('loved');
   const [details, setDetails] = useState<Movie | null>(null);
 
   const watchCount = useMemo(() => {
@@ -67,7 +71,9 @@ export function Taste({
     return n;
   }, [lists]);
 
-  const lovedMovies = useMemo(() => [...moviesIn('loved'), ...moviesIn('liked')], [moviesIn]);
+  // Separate Loved and Liked cleanly
+  const lovedMovies = useMemo(() => moviesIn('loved'), [moviesIn]);
+  const likedMovies = useMemo(() => moviesIn('liked'), [moviesIn]);
   // If you loved/liked/rated a movie, you watched it
   const watchedMovies = useMemo(() => {
     const seen = new Map<number, Movie>();
@@ -139,47 +145,46 @@ export function Taste({
           <TasteMinimal
             profile={profile}
             onSettings={onSettings}
+            onOpenTonight={onOpenTonight}
             onOpenRoom={onOpenRoom}
           />
         )}
 
         {section === 'rated' && (
           <div className="space-y-3">
-            <div className="flex gap-2">
-              <button
-                type="button"
-                id="rated-loved"
-                onClick={() => setRatedSub('loved')}
-                className={`h-9 rounded-full px-3.5 text-[12px] font-medium transition-colors ${
-                  ratedSub === 'loved' ? 'bg-paper text-surface' : 'bg-surface text-mute hover:text-paper'
-                }`}
-              >
-                Loved ({lovedMovies.length})
-              </button>
-              <button
-                type="button"
-                id="rated-watched"
-                onClick={() => setRatedSub('watched')}
-                className={`h-9 rounded-full px-3.5 text-[12px] font-medium transition-colors ${
-                  ratedSub === 'watched' ? 'bg-paper text-surface' : 'bg-surface text-mute hover:text-paper'
-                }`}
-              >
-                Watched ({watchedMovies.length})
-              </button>
-              <button
-                type="button"
-                id="rated-hated"
-                onClick={() => setRatedSub('hated')}
-                className={`h-9 rounded-full px-3.5 text-[12px] font-medium transition-colors ${
-                  ratedSub === 'hated' ? 'bg-paper text-surface' : 'bg-surface text-mute hover:text-paper'
-                }`}
-              >
-                Hated ({hatedMovies.length})
-              </button>
+            <div className="grid grid-cols-4 gap-1.5">
+              {(
+                [
+                  { id: 'loved', label: `Loved (${lovedMovies.length})` },
+                  { id: 'liked', label: `Liked (${likedMovies.length})` },
+                  { id: 'watched', label: `Watched (${watchedMovies.length})` },
+                  { id: 'hated', label: `Hated (${hatedMovies.length})` },
+                ] as const
+              ).map((pill) => (
+                <button
+                  key={pill.id}
+                  type="button"
+                  id={`rated-${pill.id}`}
+                  onClick={() => setRatedSub(pill.id)}
+                  className={`h-9 truncate rounded-full px-1.5 text-[11.5px] font-medium transition-colors ${
+                    ratedSub === pill.id ? 'bg-paper text-surface' : 'bg-surface text-mute hover:text-paper'
+                  }`}
+                >
+                  {pill.label}
+                </button>
+              ))}
             </div>
             <ListPane
               list={ratedSub}
-              movies={ratedSub === 'loved' ? lovedMovies : ratedSub === 'watched' ? watchedMovies : hatedMovies}
+              movies={
+                ratedSub === 'loved'
+                  ? lovedMovies
+                  : ratedSub === 'liked'
+                    ? likedMovies
+                    : ratedSub === 'watched'
+                      ? watchedMovies
+                      : hatedMovies
+              }
               profile={profile}
               onOpen={setDetails}
             />
@@ -187,7 +192,11 @@ export function Taste({
         )}
       </div>
 
-      <DetailsSheet movie={details} onClose={() => setDetails(null)} />
+      <DetailsSheet
+        movie={details}
+        onClose={() => setDetails(null)}
+        onExploreTheme={onExploreTheme}
+      />
     </div>
   );
 }
@@ -251,14 +260,18 @@ function ListPane({
               ? 'No hated movies'
               : list === 'watched'
                 ? 'No watched movies yet'
-                : 'No loved movies yet'}
+                : list === 'liked'
+                  ? 'No liked movies yet'
+                  : 'No loved movies yet'}
         </p>
         <p className="mt-1 text-[13px] text-mute">
           {list === 'watch'
             ? 'Tap the bookmark on any movie in Home to save it here.'
             : list === 'hated'
-              ? 'Swipe left on movies you dislike.'
-              : 'Swipe right or tap the eye on movies you’ve seen.'}
+              ? 'Swipe left and hold on movies you dislike.'
+              : list === 'liked'
+                ? 'Swipe right and slide down to Like a movie.'
+                : 'Swipe right or tap the eye on movies you’ve seen.'}
         </p>
       </div>
     );
@@ -365,10 +378,12 @@ function ListPane({
 function TasteMinimal({
   profile,
   onSettings,
+  onOpenTonight,
   onOpenRoom,
 }: {
   profile: TasteProfile;
   onSettings: () => void;
+  onOpenTonight: () => void;
   onOpenRoom: () => void;
 }) {
   const { settings, moviesIn, interactionTotal } = useApp();
@@ -392,15 +407,33 @@ function TasteMinimal({
 
   return (
     <div className="rise space-y-3">
+      {/* What to Watch Tonight — solo mood + swipe concierge */}
+      <button
+        type="button"
+        id="me-open-tonight"
+        onClick={onOpenTonight}
+        className="flex w-full items-center justify-between gap-3 rounded-[18px] bg-paper p-4 text-left text-surface transition-transform active:scale-[0.99]"
+      >
+        <div className="min-w-0 flex-1">
+          <div className="flex items-center gap-1.5 text-[12px] font-medium text-surface/70">
+            <IconUnicorn width={14} height={14} />
+            <span>Personalized picker</span>
+          </div>
+          <p className="mt-1 text-[17px] font-semibold tracking-[-0.02em]">What to watch tonight</p>
+          <p className="mt-0.5 text-[12px] text-surface/70">Pick a mood, swipe a few picks, get your movie</p>
+        </div>
+        <span className="shrink-0 rounded-full bg-surface px-3.5 py-1.5 text-[12px] font-semibold text-paper">Start</span>
+      </button>
+
       {/* Psychological Taste Archetype — dynamic identity readout */}
       {archetype && (
-        <div className="rounded-[18px] bg-paper p-4 text-surface">
-          <div className="flex items-center justify-between text-[12px] text-surface/65">
+        <div className="rounded-[18px] bg-surface p-4 text-paper">
+          <div className="flex items-center justify-between text-[12px] text-mute">
             <span>Your taste profile</span>
             <span className="tabular-nums">{interactionTotal} signals</span>
           </div>
           <p className="mt-1 text-[20px] font-semibold tracking-[-0.025em]">{archetype.name}</p>
-          <p className="mt-0.5 text-[13px] text-surface/75">{archetype.subtitle}</p>
+          <p className="mt-0.5 text-[13px] text-mute">{archetype.subtitle}</p>
         </div>
       )}
 
@@ -486,7 +519,7 @@ function TasteMinimal({
         type="button"
         id="me-open-room"
         onClick={onOpenRoom}
-        className="btn btn-solid h-12 w-full text-[14px]"
+        className="btn h-12 w-full text-[14px]"
       >
         <IconRoom width={17} height={17} /> Watch with Friends
       </button>

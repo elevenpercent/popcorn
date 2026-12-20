@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { Candidate, ExplicitAction, Movie } from '../types';
+import type { Candidate, ExplicitAction, Movie, ThemeFilter } from '../types';
 import { useApp } from '../state/AppContext';
 import { buildBatch, filterLabel } from '../engine/sourcing';
 import { DWELL_LONG_MS, DWELL_SHORT_MS, scoreMovie } from '../engine/algo';
@@ -9,17 +9,19 @@ import { posterUrl } from '../api/tmdb';
 import { FeedCard } from '../components/FeedCard';
 import { GenrePicker } from '../components/GenrePicker';
 import { DetailsSheet } from '../components/DetailsSheet';
-import { IconSearch, IconUndo } from '../components/Icons';
+import { IconClose, IconSearch, IconUndo } from '../components/Icons';
 
 const RENDER_WINDOW = 4;
 
 interface FeedProps {
   active: boolean;
+  externalTheme?: ThemeFilter | null;
+  onExternalThemeConsumed?: () => void;
   onSearch: () => void;
   onOpenMeSetup: (target: 'stream' | 'keys') => void;
 }
 
-export function Feed({ active, onSearch, onOpenMeSetup }: FeedProps) {
+export function Feed({ active, externalTheme, onExternalThemeConsumed, onSearch, onOpenMeSetup }: FeedProps) {
   const {
     ready,
     settings,
@@ -36,7 +38,16 @@ export function Feed({ active, onSearch, onOpenMeSetup }: FeedProps) {
   } = useApp();
 
   const [feedTab, setFeedTab] = useState<'foryou' | 'genre'>('foryou');
+  const [activeTheme, setActiveTheme] = useState<ThemeFilter | null>(null);
+  const [scrollLocked, setScrollLocked] = useState(false);
   const engineMode: 'foryou' | 'cold' = feedTab === 'foryou' ? 'foryou' : 'cold';
+
+  useEffect(() => {
+    if (!externalTheme) return;
+    setActiveTheme(externalTheme);
+    setFeedTab('foryou');
+    onExternalThemeConsumed?.();
+  }, [externalTheme, onExternalThemeConsumed]);
 
   const [queue, setQueue] = useState<Candidate[]>([]);
   const [index, setIndex] = useState(0);
@@ -48,8 +59,8 @@ export function Feed({ active, onSearch, onOpenMeSetup }: FeedProps) {
   const [undoVisible, setUndoVisible] = useState(false);
 
   const scroller = useRef<HTMLDivElement>(null);
-  const live = useRef({ queue, index, lists, profile, settings, engineMode, feedTab });
-  live.current = { queue, index, lists, profile, settings, engineMode, feedTab };
+  const live = useRef({ queue, index, lists, profile, settings, engineMode, feedTab, activeTheme });
+  live.current = { queue, index, lists, profile, settings, engineMode, feedTab, activeTheme };
   const gen = useRef(0);
   const busy = useRef(false);
   const round = useRef(0);
@@ -106,6 +117,7 @@ export function Feed({ active, onSearch, onOpenMeSetup }: FeedProps) {
         profile: L.profile,
         mode: L.engineMode,
         filter: L.settings.filter,
+        theme: L.activeTheme,
         exclude,
         seeds,
         hydrate,
@@ -131,7 +143,7 @@ export function Feed({ active, onSearch, onOpenMeSetup }: FeedProps) {
       busy.current = false;
       setLoading(false);
 
-      if (L.settings.geminiKey && L.engineMode === 'foryou' && batch.length > 2) {
+      if (L.settings.geminiKey && L.engineMode === 'foryou' && !L.activeTheme && batch.length > 2) {
         setAiBusy(true);
         rerankByVibe({ apiKey: L.settings.geminiKey, model: L.settings.geminiModel, loved, hated, candidates: batch })
           .then((ranked) => {
@@ -162,7 +174,8 @@ export function Feed({ active, onSearch, onOpenMeSetup }: FeedProps) {
 
   const st = settings.streaming;
   const streamingKey = `${st.mode}|${st.country}|${st.vpnEnabled ? `${st.vpnMode}:${st.vpnCountries.join(',')}` : 'novpn'}|${st.services.join(',')}|${st.matchChannelEquivalents}|${st.customProviders.map((c) => c.id).join(',')}`;
-  const fullResetKey = `${feedTab}|${!!settings.tmdbKey}|${streamingKey}`;
+  const themeKey = activeTheme ? `${activeTheme.kind}:${activeTheme.id}` : 'none';
+  const fullResetKey = `${feedTab}|${themeKey}|${!!settings.tmdbKey}|${streamingKey}`;
   const firstFull = useRef(true);
   useEffect(() => {
     if (firstFull.current) {
@@ -504,14 +517,34 @@ export function Feed({ active, onSearch, onOpenMeSetup }: FeedProps) {
           </div>
         </div>
 
-        {feedTab === 'genre' && (
-          <div className="pointer-events-auto mt-2">
-            <GenrePicker value={settings.filter} onChange={(filter) => updateSettings({ filter })} overlay />
+        {activeTheme ? (
+          <div className="pointer-events-auto mt-2 flex justify-center">
+            <button
+              type="button"
+              id="active-theme-pill"
+              onClick={() => setActiveTheme(null)}
+              className="inline-flex h-8 items-center gap-1.5 rounded-full bg-white px-3.5 text-[12px] font-semibold text-[#111111] active:scale-95"
+            >
+              <span>{activeTheme.label}</span>
+              <IconClose width={13} height={13} />
+            </button>
           </div>
+        ) : (
+          feedTab === 'genre' && (
+            <div className="pointer-events-auto mt-2">
+              <GenrePicker value={settings.filter} onChange={(filter) => updateSettings({ filter })} overlay />
+            </div>
+          )
         )}
       </header>
 
-      <div ref={scroller} onScroll={onScroll} className="snap-feed h-full w-full" id="feed-scroller">
+      <div
+        ref={scroller}
+        onScroll={onScroll}
+        className="snap-feed h-full w-full"
+        style={{ overflowY: scrollLocked ? 'hidden' : 'scroll' }}
+        id="feed-scroller"
+      >
         {queue.map((c, i) => {
           if (Math.abs(i - index) > RENDER_WINDOW) {
             return <div key={c.movie.id} className="snap-card h-full" />;
@@ -522,7 +555,7 @@ export function Feed({ active, onSearch, onOpenMeSetup }: FeedProps) {
             filterLabel: filterLabel(settings.filter),
           });
           const keepOldWhy =
-            c.bucket === 'filter' && !settings.filter.ids.every((g) => c.movie.genres.includes(g));
+            !!activeTheme || (c.bucket === 'filter' && !settings.filter.ids.every((g) => c.movie.genres.includes(g)));
           const card: Candidate = {
             ...c,
             score: liveScore.score,
@@ -545,6 +578,7 @@ export function Feed({ active, onSearch, onOpenMeSetup }: FeedProps) {
               onToggleBookmark={() => onToggleBookmark(card)}
               onUnmuteSignal={() => onUnmuteSignal(card)}
               onHesitateSignal={() => onHesitateSignal(card)}
+              onScrollLock={setScrollLocked}
               onDetails={() => onDetails(card)}
             />
           );
@@ -559,17 +593,23 @@ export function Feed({ active, onSearch, onOpenMeSetup }: FeedProps) {
         {exhausted && (
           <div className="snap-card flex h-full flex-col items-center justify-center gap-4 px-10 text-center">
             <p className="text-[20px] font-semibold tracking-[-0.02em] text-white">
-              {feedTab === 'genre' ? `No more ${filterLabel(settings.filter)} films` : 'You’re all caught up'}
+              {activeTheme
+                ? `No more ${activeTheme.label} films`
+                : feedTab === 'genre'
+                  ? `No more ${filterLabel(settings.filter)} films`
+                  : 'You’re all caught up'}
             </p>
             <p className="text-[14px] text-white/65">
-              Try another genre or widen your watch preferences in Settings.
+              {activeTheme
+                ? 'Tap below to return to your personal feed.'
+                : 'Try another genre or widen your watch preferences in Settings.'}
             </p>
             <button
               type="button"
               className="rounded-full bg-white px-5 py-2.5 text-[13px] font-medium text-[#111111]"
-              onClick={() => onOpenMeSetup('stream')}
+              onClick={() => (activeTheme ? setActiveTheme(null) : onOpenMeSetup('stream'))}
             >
-              Open Settings
+              {activeTheme ? 'Back to For You' : 'Open Settings'}
             </button>
           </div>
         )}
@@ -578,7 +618,7 @@ export function Feed({ active, onSearch, onOpenMeSetup }: FeedProps) {
       {undoVisible && canUndo && (
         <div
           className="rise absolute inset-x-0 z-30 flex justify-center"
-          style={{ top: feedTab === 'genre' ? '106px' : '60px' }}
+          style={{ top: feedTab === 'genre' || activeTheme ? '106px' : '60px' }}
         >
           <button
             type="button"
@@ -597,10 +637,10 @@ export function Feed({ active, onSearch, onOpenMeSetup }: FeedProps) {
           style={{
             top:
               undoVisible && canUndo
-                ? feedTab === 'genre'
+                ? feedTab === 'genre' || activeTheme
                   ? '148px'
                   : '102px'
-                : feedTab === 'genre'
+                : feedTab === 'genre' || activeTheme
                   ? '106px'
                   : '60px',
           }}
@@ -614,6 +654,10 @@ export function Feed({ active, onSearch, onOpenMeSetup }: FeedProps) {
       <DetailsSheet
         movie={details?.movie ?? null}
         why={details ? details.aiReason ?? details.why : undefined}
+        onExploreTheme={(t) => {
+          setActiveTheme(t);
+          showToast(`Exploring · ${t.label}`);
+        }}
         onClose={() => setDetails(null)}
       />
     </div>

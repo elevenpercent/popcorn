@@ -7,7 +7,7 @@
  *  - Streaming & VPN-aware: when strict mode is active, discovers directly on
  *    exact home + rotating VPN hub provider IDs and post-filters after hydration.
  */
-import type { Bucket, Candidate, GenreFilter, Movie, StreamingConfig, TasteProfile } from '../types';
+import type { Bucket, Candidate, GenreFilter, Movie, StreamingConfig, TasteProfile, ThemeFilter } from '../types';
 import { discover, fromListItem, recommendations, type TmdbListItem } from '../api/tmdb';
 import { FALLBACK_CATALOG } from '../data/fallbackCatalog';
 import { genreName } from '../data/genres';
@@ -23,6 +23,7 @@ export interface BatchOptions {
   profile: TasteProfile;
   mode: 'cold' | 'foryou';
   filter: GenreFilter;
+  theme?: ThemeFilter | null;
   exclude: Set<number>;
   seeds: Movie[]; // loved films used as graph seeds
   hydrate: (m: Movie) => Promise<Movie>;
@@ -77,6 +78,18 @@ function offlineBatch(o: BatchOptions): Candidate[] {
         !m.keywords.some((k) => o.veto!.vetoKeywords.has(k.name)) &&
         !(m.director && o.veto!.vetoDirectors.has(m.director)),
     );
+  }
+
+  if (o.theme) {
+    const matched = pool.filter((m) =>
+      o.theme!.kind === 'keyword'
+        ? m.keywords.some((k) => k.id === o.theme!.id || k.name === o.theme!.label.toLowerCase())
+        : m.genres.includes(o.theme!.id),
+    );
+    return matched
+      .map((m) => toCandidate(o.profile, m, 'filter', o.filter, o.streaming))
+      .sort((a, b) => b.score - a.score || b.movie.voteAverage - a.movie.voteAverage)
+      .slice(0, size);
   }
 
   if (o.mode === 'cold') {
@@ -140,6 +153,46 @@ export async function buildBatch(o: BatchOptions): Promise<Candidate[]> {
     const avail = resolveAvailability(m, o.streaming);
     return avail.status === 'home' || avail.status === 'vpn';
   };
+
+  if (o.theme) {
+    const themeParam: Record<string, string> =
+      o.theme.kind === 'keyword'
+        ? { with_keywords: String(o.theme.id) }
+        : { with_genres: String(o.theme.id) };
+    const [p1, p2] = await Promise.all([
+      safe(
+        discover(key, {
+          ...provParams,
+          ...themeParam,
+          sort_by: 'vote_count.desc',
+          'vote_count.gte': '80',
+          page: String(round * 2 + 1),
+        }),
+        { items: [] as TmdbListItem[], totalPages: 0 },
+      ),
+      safe(
+        discover(key, {
+          ...provParams,
+          ...themeParam,
+          sort_by: 'popularity.desc',
+          'vote_count.gte': '80',
+          page: String(round * 2 + 2),
+        }),
+        { items: [] as TmdbListItem[], totalPages: 0 },
+      ),
+    ]);
+    const combinedRaw = take([...p1.items, ...p2.items]).slice(0, size + 4).map(fromListItem);
+    const hydrated = (await hydrateAll(combinedRaw)).filter(notVetoed);
+    const strictlyFiltered = hydrated.filter(matchesStreaming);
+    const chosen = strict && strictlyFiltered.length >= 2 ? strictlyFiltered : hydrated;
+    const out = chosen
+      .map((m) => ({
+        ...toCandidate(o.profile, m, 'filter', o.filter, o.streaming),
+        why: `Theme · ${o.theme!.label}`,
+      }))
+      .sort((a, b) => b.score - a.score || b.movie.voteAverage - a.movie.voteAverage);
+    return out.length ? out.slice(0, size) : offlineBatch(o);
+  }
 
   if (o.mode === 'cold') {
     const genreParam = o.filter.ids.join(',');

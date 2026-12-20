@@ -9,6 +9,20 @@ export interface RegionProviders {
   rentBuy?: number[]; // rent + buy
 }
 
+export interface MovieReview {
+  id: string;
+  author: string;
+  rating: number | null;
+  content: string;
+  createdAt: string;
+}
+
+export interface ThemeFilter {
+  kind: 'keyword' | 'genre';
+  id: number;
+  label: string;
+}
+
 export interface Movie {
   id: number;
   title: string;
@@ -29,6 +43,7 @@ export interface Movie {
   trailerKey?: string | null;
   clipKey?: string | null;
   clipKind?: 'clip' | 'teaser' | 'trailer' | null;
+  reviews?: MovieReview[];
 }
 
 export type ExplicitAction = 'love' | 'save' | 'like' | 'meh' | 'watched' | 'skip' | 'hate';

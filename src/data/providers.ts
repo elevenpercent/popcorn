@@ -494,16 +494,109 @@ const PROVIDER_NAMES = new Map<number, string>([
   [2616, 'Paramount Plus Essential'],
 ]);
 
-export function registerProviderNames(entries: { provider_id: number; provider_name: string }[]) {
-  for (const e of entries) {
-    if (e && typeof e.provider_id === 'number' && e.provider_name) {
-      PROVIDER_NAMES.set(e.provider_id, e.provider_name.trim());
+const PROVIDER_LOGOS = new Map<number, string>([
+  [8, '/pbpMk2JmcoNnQwx5JGpXngfoWtp.jpg'], // Netflix
+  [1796, '/pbpMk2JmcoNnQwx5JGpXngfoWtp.jpg'],
+  [9, '/pvske1MyAoymrs5bguRfVqYiM9a.jpg'], // Prime Video
+  [119, '/pvske1MyAoymrs5bguRfVqYiM9a.jpg'],
+  [2100, '/pvske1MyAoymrs5bguRfVqYiM9a.jpg'],
+  [10, '/seGSXajazLMCKGB5hnRCidtjay1.jpg'], // Amazon Store
+  [350, '/2E03IAZsX4ZaUqM7tXlctEPMGWS.jpg'], // Apple TV+
+  [2243, '/2E03IAZsX4ZaUqM7tXlctEPMGWS.jpg'],
+  [2, '/9ghgSC0MA082EL6HLCW3GalykFD.jpg'], // Apple TV Store
+  [337, '/97yvRBw1GzX7fXprcF80er19ot.jpg'], // Disney+
+  [1899, '/jbe4gVSfRlbPTdESXhEKpornsfu.jpg'], // Max
+  [384, '/jbe4gVSfRlbPTdESXhEKpornsfu.jpg'],
+  [15, '/bxBlRPEPpMVDc4jMhSrTf2339DW.jpg'], // Hulu
+  [531, '/h5DcR0J2EESLitnhR8xLG1QymTE.jpg'], // Paramount+
+  [2303, '/h5DcR0J2EESLitnhR8xLG1QymTE.jpg'],
+  [2616, '/h5DcR0J2EESLitnhR8xLG1QymTE.jpg'],
+  [386, '/2aGrp1xw3qhwCYvNGAJZPdjfeeX.jpg'], // Peacock
+  [387, '/2aGrp1xw3qhwCYvNGAJZPdjfeeX.jpg'],
+  [192, '/pTnn5JwWr4p3pG8H6VrpiQo7Vs0.jpg'], // YouTube
+  [3, '/8z7rC8uIDaTM91X0ZfkRf04ydj2.jpg'], // Google Play
+  [73, '/zLYr7OPvpskMA4S79E3vlCi71iC.jpg'], // Tubi
+  [283, '/mXeC4TrcgdU6ltE9bCBCEORwSQR.jpg'], // Crunchyroll
+  [11, '/fj9Y8iIMFUC6952HwxbGixTQPb7.jpg'], // MUBI
+]);
+
+const STORAGE_KEY = 'popcorn_provider_meta_v2';
+
+// Hydrate cached provider names & logos from localStorage on module load
+try {
+  if (typeof window !== 'undefined' && window.localStorage) {
+    const raw = window.localStorage.getItem(STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as { n?: Record<string, string>; l?: Record<string, string> };
+      if (parsed.n) for (const [k, v] of Object.entries(parsed.n)) PROVIDER_NAMES.set(Number(k), v);
+      if (parsed.l) for (const [k, v] of Object.entries(parsed.l)) PROVIDER_LOGOS.set(Number(k), v);
     }
   }
+} catch {
+  // ignore storage errors
+}
+
+let persistTimer: number | null = null;
+function schedulePersist() {
+  if (typeof window === 'undefined' || !window.localStorage) return;
+  if (persistTimer) return;
+  persistTimer = window.setTimeout(() => {
+    persistTimer = null;
+    try {
+      const n: Record<string, string> = {};
+      const l: Record<string, string> = {};
+      PROVIDER_NAMES.forEach((v, k) => (n[String(k)] = v));
+      PROVIDER_LOGOS.forEach((v, k) => (l[String(k)] = v));
+      window.localStorage.setItem(STORAGE_KEY, JSON.stringify({ n, l }));
+    } catch {
+      // ignore quota errors
+    }
+  }, 400);
+}
+
+export function registerProviderNames(
+  entries: { provider_id: number; provider_name: string; logo_path?: string | null }[],
+) {
+  let changed = false;
+  for (const e of entries) {
+    if (e && typeof e.provider_id === 'number') {
+      if (e.provider_name) {
+        const clean = e.provider_name.trim();
+        if (PROVIDER_NAMES.get(e.provider_id) !== clean) {
+          PROVIDER_NAMES.set(e.provider_id, clean);
+          changed = true;
+        }
+      }
+      if (e.logo_path && PROVIDER_LOGOS.get(e.provider_id) !== e.logo_path) {
+        PROVIDER_LOGOS.set(e.provider_id, e.logo_path);
+        changed = true;
+      }
+    }
+  }
+  if (changed) schedulePersist();
+}
+
+export function hasKnownProviderName(id: number): boolean {
+  return PROVIDER_NAMES.has(id);
+}
+
+export function providerLogoUrl(id: number): string | null {
+  const path = PROVIDER_LOGOS.get(id);
+  return path ? `https://image.tmdb.org/t/p/w92${path}` : null;
+}
+
+export function serviceLogoUrl(serviceId: string): string | null {
+  const svc = SERVICE_BY_ID.get(serviceId);
+  if (!svc) return null;
+  for (const id of svc.tmdbIds) {
+    const u = providerLogoUrl(id);
+    if (u) return u;
+  }
+  return null;
 }
 
 export function rawProviderName(id: number): string {
-  return PROVIDER_NAMES.get(id) ?? `Provider #${id}`;
+  return PROVIDER_NAMES.get(id) ?? '';
 }
 
 export function isAddonChannelId(id: number): boolean {
@@ -515,14 +608,14 @@ export function isAddonChannelId(id: number): boolean {
  * Unambiguous human label solving the Prime Video / Apple TV+ vs Store / Paid Add-on confusion.
  */
 export function friendlyProviderName(id: number): string {
-  if (id === 9 || id === 119 || id === 2100) return 'Prime Video (Included)';
+  if (id === 9 || id === 119 || id === 2100) return 'Prime Video';
   if (id === 10) return 'Amazon Store ($)';
-  if (id === 350) return 'Apple TV+ (Sub)';
+  if (id === 350) return 'Apple TV+';
   if (id === 2243) return 'Apple TV+ (Prime Add-on)';
   if (id === 2) return 'Apple TV Store ($)';
   if (id === 8 || id === 1796) return 'Netflix';
   if (id === 337) return 'Disney+';
-  if (id === 1899 || id === 384) return 'Max (HBO)';
+  if (id === 1899 || id === 384) return 'Max';
   if (id === 531 || id === 2303 || id === 2616) return 'Paramount+';
   if (id === 386 || id === 387) return 'Peacock';
   if (id === 73) return 'Tubi';
@@ -530,6 +623,7 @@ export function friendlyProviderName(id: number): string {
   if (id === 3) return 'Google Play';
   if (id === 7) return 'Fandango Store';
   const raw = rawProviderName(id);
+  if (!raw) return '';
   if (/amazon channel/i.test(raw)) {
     return `${raw.replace(/\s*amazon channel\s*$/i, '').trim()} (Prime Add-on)`;
   }
