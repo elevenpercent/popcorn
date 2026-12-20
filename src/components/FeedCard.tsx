@@ -23,7 +23,6 @@ interface FeedCardProps {
 const COMMIT_X = 72;
 const FLICK_VX = 0.45;
 const FLY_MS = 200;
-const CLIP_DWELL_MS = 1000;
 
 function FeedCardBase({
   c,
@@ -56,12 +55,10 @@ function FeedCardBase({
   const [bmBump, setBmBump] = useState(0);
   const [soundToast, setSoundToast] = useState<string | null>(null);
 
-  // Clip player: mounts after 1s dwell, only reveals when YouTube reports playerState === 1 (PLAYING)
-  const [clipMounted, setClipMounted] = useState(false);
-  const [clipPlaying, setClipPlaying] = useState(false);
+  // Instant clip playback on the active card (no banner delay)
+  const [clipLoaded, setClipLoaded] = useState(false);
   const [muted, setMuted] = useState(true);
   const iframeRef = useRef<HTMLIFrameElement>(null);
-  const playerIdRef = useRef(`popcorn-yt-${m.id}`);
 
   const ptr = useRef<{
     id: number;
@@ -80,13 +77,11 @@ function FeedCardBase({
   const soundTimer = useRef<number | null>(null);
 
   useEffect(() => {
-    playerIdRef.current = `popcorn-yt-${m.id}`;
     setDx(0);
     setFlyDir(null);
     setPosterFailed(false);
     setPosterLoaded(false);
-    setClipMounted(false);
-    setClipPlaying(false);
+    setClipLoaded(false);
     setMuted(true);
     setSoundToast(null);
     return () => {
@@ -104,63 +99,17 @@ function FeedCardBase({
     }
   }, [listState]);
 
-  // 1-second dwell timer to mount the hidden YouTube clip player
-  const canPlayClip = isCurrent && feedActive && !detailsOpen && !flyDir && !!videoKey;
+  const clipActive = isCurrent && feedActive && !detailsOpen && !flyDir && !!videoKey;
+
   useEffect(() => {
-    if (!canPlayClip) {
-      setClipMounted(false);
-      setClipPlaying(false);
+    if (!clipActive) {
+      setClipLoaded(false);
       setMuted(true);
-      return;
     }
-    const reduced = typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    if (reduced) return;
-
-    const timer = window.setTimeout(() => {
-      setClipMounted(true);
-    }, CLIP_DWELL_MS);
-    return () => window.clearTimeout(timer);
-  }, [canPlayClip, videoKey]);
-
-  // Listen for YouTube IFrame API postMessage state === 1 (PLAYING) so YouTube's play button/chrome is never visible
-  useEffect(() => {
-    if (!clipMounted) return;
-    const onMsg = (e: MessageEvent) => {
-      if (typeof e.origin !== 'string' || !e.origin.includes('youtube')) return;
-      let data: unknown = e.data;
-      if (typeof data === 'string') {
-        try {
-          data = JSON.parse(data);
-        } catch {
-          return;
-        }
-      }
-      if (!data || typeof data !== 'object') return;
-      const msg = data as { event?: string; id?: string; info?: { playerState?: number } | number };
-      if (msg.id && msg.id !== playerIdRef.current) return;
-      if (msg.event === 'infoDelivery' && typeof msg.info === 'object' && msg.info?.playerState === 1) {
-        setClipPlaying(true);
-      } else if (msg.event === 'onStateChange' && msg.info === 1) {
-        setClipPlaying(true);
-      }
-    };
-    window.addEventListener('message', onMsg);
-    return () => window.removeEventListener('message', onMsg);
-  }, [clipMounted]);
-
-  const onIframeLoad = () => {
-    const win = iframeRef.current?.contentWindow;
-    if (!win) return;
-    try {
-      win.postMessage(JSON.stringify({ event: 'listening', id: playerIdRef.current, channel: 'widget' }), '*');
-      win.postMessage(JSON.stringify({ event: 'command', func: 'addEventListener', args: ['onStateChange'] }), '*');
-    } catch {
-      // ignore
-    }
-  };
+  }, [clipActive]);
 
   const toggleMute = () => {
-    if (!clipMounted) return;
+    if (!clipActive) return;
     const nextMuted = !muted;
     setMuted(nextMuted);
     setSoundToast(nextMuted ? 'Muted' : 'Sound on');
@@ -182,8 +131,7 @@ function FeedCardBase({
   };
 
   const commitHorizontal = (dir: 'left' | 'right') => {
-    setClipMounted(false);
-    setClipPlaying(false);
+    setClipLoaded(false);
     if (dir === 'right') triggerHeartBurst();
     const reduced = typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     const fire = () => {
@@ -300,7 +248,7 @@ function FeedCardBase({
         if (listState !== 'loved') onToggleLove();
       } else {
         lastTapRef.current = now;
-        if (clipPlaying) {
+        if (clipActive) {
           if (tapTimerRef.current) window.clearTimeout(tapTimerRef.current);
           tapTimerRef.current = window.setTimeout(() => {
             toggleMute();
@@ -338,7 +286,7 @@ function FeedCardBase({
 
   const origin = typeof window !== 'undefined' ? encodeURIComponent(window.location.origin) : '';
   const clipSrc =
-    clipMounted && videoKey
+    clipActive && videoKey
       ? `https://www.youtube-nocookie.com/embed/${videoKey}?autoplay=1&mute=1&controls=0&rel=0&modestbranding=1&iv_load_policy=3&fs=0&disablekb=1&playsinline=1&loop=1&playlist=${videoKey}&start=${startSec}&enablejsapi=1&origin=${origin}`
       : null;
 
@@ -360,9 +308,9 @@ function FeedCardBase({
         style={{ transform: cardTransform, transition: cardTransition }}
         className="relative h-full w-full overflow-hidden bg-[#0a0a0a]"
       >
-        {/* Base Poster Layer — full-bleed crisp poster (softens into ambient cinema backdrop once clip plays) */}
+        {/* Ambient backdrop (blurred when a clip exists; full crisp poster only when no video is available) */}
         <div className="absolute inset-0 overflow-hidden bg-[#0a0a0a]">
-          {(!posterSrc || posterFailed || !posterLoaded) && (
+          {(!posterSrc || posterFailed || !posterLoaded) && !videoKey && (
             <div className="absolute inset-0 flex flex-col justify-center bg-[#141414] px-8 text-center">
               <span className="text-[13px] font-medium text-white/50">{m.year || '—'}</span>
               <span className="mt-2 text-balance text-[28px] font-semibold leading-tight tracking-[-0.02em] text-white">
@@ -379,20 +327,16 @@ function FeedCardBase({
               draggable={false}
               onLoad={() => setPosterLoaded(true)}
               onError={() => setPosterFailed(true)}
-              className={`absolute inset-0 h-full w-full object-cover transition-all duration-500 ${
-                posterLoaded ? (clipPlaying ? 'scale-110 opacity-30 blur-2xl' : 'scale-100 opacity-100') : 'opacity-0'
+              className={`absolute inset-0 h-full w-full object-cover transition-opacity duration-300 ${
+                posterLoaded ? (videoKey ? 'scale-110 opacity-30 blur-2xl' : 'scale-100 opacity-100') : 'opacity-0'
               }`}
             />
           )}
         </div>
 
-        {/* TikTok / IG Cinema Clip Window: centered widescreen frame with overscan cropping out YouTube top/bottom UI */}
+        {/* Instant TikTok / IG Cinema Clip Window: centered widescreen frame with overscan cropping YouTube chrome */}
         {clipSrc && (
-          <div
-            className={`pointer-events-none absolute inset-0 z-10 flex items-center justify-center transition-opacity duration-500 ${
-              clipPlaying ? 'opacity-100' : 'opacity-0'
-            }`}
-          >
+          <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center">
             <div className="relative aspect-[16/10] w-full overflow-hidden bg-black">
               <iframe
                 ref={iframeRef}
@@ -401,7 +345,7 @@ function FeedCardBase({
                 allow="autoplay; encrypted-media; picture-in-picture"
                 tabIndex={-1}
                 aria-hidden="true"
-                onLoad={onIframeLoad}
+                onLoad={() => setClipLoaded(true)}
                 style={{
                   position: 'absolute',
                   top: '-74px',
@@ -409,7 +353,9 @@ function FeedCardBase({
                   width: 'calc(100% + 48px)',
                   height: 'calc(100% + 148px)',
                 }}
-                className="pointer-events-none border-0"
+                className={`pointer-events-none border-0 transition-opacity duration-200 ${
+                  clipLoaded ? 'opacity-100' : 'opacity-0'
+                }`}
               />
             </div>
           </div>
@@ -479,9 +425,9 @@ function FeedCardBase({
           <p className="mt-0.5 truncate text-[13px] text-white/70">{why}</p>
         </div>
 
-        {/* Exact Instagram Reels Right Rail: Sound (when playing) · Heart (Loved) · Bookmark (Watch Later) · Info */}
+        {/* Exact Instagram Reels Right Rail: Sound (when clip active) · Heart (Loved) · Bookmark (Watch Later) · Info */}
         <div className="absolute bottom-4 right-2.5 z-20 flex flex-col items-center gap-4">
-          {clipPlaying && (
+          {clipActive && (
             <button
               type="button"
               id={isCurrent ? 'btn-sound' : undefined}
