@@ -1,0 +1,92 @@
+import type { Movie } from '../types';
+
+/**
+ * Built-in catalog of 50 English-language films so the whole app is testable
+ * before a TMDB key is entered. IDs match TMDB so interactions carry over
+ * once a key is added. Poster paths that fail to load fall back to a
+ * typographic monochrome poster.
+ */
+type Row = [
+  id: number,
+  title: string,
+  year: number,
+  runtime: number,
+  poster: string | null,
+  genres: number[],
+  keywords: string[],
+  director: string,
+  cast: [string, string, string],
+  vote: number,
+  overview: string,
+];
+
+const ROWS: Row[] = [
+  [278, 'The Shawshank Redemption', 1994, 142, '/9cqNxx0GxF0bflZmeSMuL5tnGzr.jpg', [18, 80], ['prison', 'friendship', 'hope', 'escape'], 'Frank Darabont', ['Tim Robbins', 'Morgan Freeman', 'Bob Gunton'], 8.7, 'Two imprisoned men bond over decades, finding solace and eventual redemption through acts of common decency.'],
+  [238, 'The Godfather', 1972, 175, '/3bhkrj58Vtu7enYsRolD1fZdja1.jpg', [18, 80], ['mafia', 'family', 'power', 'betrayal'], 'Francis Ford Coppola', ['Marlon Brando', 'Al Pacino', 'James Caan'], 8.7, 'The aging patriarch of an organized crime dynasty transfers control to his reluctant son.'],
+  [155, 'The Dark Knight', 2008, 152, '/qJ2tW6WMUDux911r6m7haRef0WH.jpg', [18, 28, 80, 53], ['superhero', 'chaos', 'vigilante', 'moral dilemma'], 'Christopher Nolan', ['Christian Bale', 'Heath Ledger', 'Aaron Eckhart'], 8.5, 'Batman faces the Joker, a criminal mastermind who plunges Gotham into anarchy.'],
+  [680, 'Pulp Fiction', 1994, 154, '/d5iIlFn5s0ImszYzBPb8JPIfbXD.jpg', [53, 80], ['nonlinear timeline', 'hitman', 'dark comedy', 'gangster'], 'Quentin Tarantino', ['John Travolta', 'Samuel L. Jackson', 'Uma Thurman'], 8.5, 'The lives of two mob hitmen, a boxer and a pair of diner bandits intertwine in four tales of violence.'],
+  [550, 'Fight Club', 1999, 139, '/pB8BM7pdSp6B6Ih7QZ4DrQ3PmJK.jpg', [18], ['twist ending', 'insomnia', 'anti-consumerism', 'dual identity'], 'David Fincher', ['Brad Pitt', 'Edward Norton', 'Helena Bonham Carter'], 8.4, 'An insomniac office worker and a soap maker form an underground fight club that evolves into much more.'],
+  [13, 'Forrest Gump', 1994, 142, '/arw2vcBveWOVZr6pxd9XTd1TdQa.jpg', [35, 18, 10749], ['vietnam war', 'americana', 'destiny', 'running'], 'Robert Zemeckis', ['Tom Hanks', 'Robin Wright', 'Gary Sinise'], 8.5, 'A slow-witted but kind man witnesses and influences decades of American history.'],
+  [27205, 'Inception', 2010, 148, '/oYuLEt3zVCKq57qu2F8dT7NIa6f.jpg', [28, 878, 12], ['dream', 'heist', 'subconscious', 'mind bending'], 'Christopher Nolan', ['Leonardo DiCaprio', 'Joseph Gordon-Levitt', 'Elliot Page'], 8.4, 'A thief who steals secrets through dream-sharing is tasked with planting an idea instead.'],
+  [603, 'The Matrix', 1999, 136, '/f89U3ADr1oiB1s9GkdPOEpXUk5H.jpg', [28, 878], ['simulated reality', 'chosen one', 'cyberpunk', 'martial arts'], 'Lana Wachowski', ['Keanu Reeves', 'Laurence Fishburne', 'Carrie-Anne Moss'], 8.2, 'A hacker learns the world is a simulation and joins a rebellion against its machine overlords.'],
+  [157336, 'Interstellar', 2014, 169, '/gEU2QniE6E77NI6lCU6MxlNBvIx.jpg', [12, 18, 878], ['space travel', 'time dilation', 'father daughter', 'black hole'], 'Christopher Nolan', ['Matthew McConaughey', 'Anne Hathaway', 'Jessica Chastain'], 8.4, 'Explorers travel through a wormhole in search of a new home for humanity.'],
+  [807, 'Se7en', 1995, 127, '/191nKfP0ehp3uIvWqgPbFmI4lv9.jpg', [80, 9648, 53], ['serial killer', 'detective', 'seven deadly sins', 'bleak'], 'David Fincher', ['Brad Pitt', 'Morgan Freeman', 'Kevin Spacey'], 8.4, 'Two detectives hunt a serial killer who uses the seven deadly sins as his motives.'],
+  [274, 'The Silence of the Lambs', 1991, 118, '/uS9m8OBk1A8eM9I042bx8XXpqAq.jpg', [80, 18, 53, 27], ['serial killer', 'fbi', 'cannibal', 'psychological'], 'Jonathan Demme', ['Jodie Foster', 'Anthony Hopkins', 'Scott Glenn'], 8.3, 'An FBI trainee seeks the help of an imprisoned cannibal to catch another killer.'],
+  [769, 'GoodFellas', 1990, 145, '/aKuFiU82s5ISJpGZp7YkIr3kCUd.jpg', [18, 80], ['mafia', 'true story', 'rise and fall', 'narration'], 'Martin Scorsese', ['Robert De Niro', 'Ray Liotta', 'Joe Pesci'], 8.5, 'The story of Henry Hill and his life in the mob across three decades.'],
+  [348, 'Alien', 1979, 117, '/vfrQk5IPloGg1v9Rzbh2Eg3VGyM.jpg', [27, 878], ['spaceship', 'creature', 'claustrophobic', 'survival'], 'Ridley Scott', ['Sigourney Weaver', 'Tom Skerritt', 'John Hurt'], 8.1, 'The crew of a commercial spacecraft encounter a deadly lifeform after investigating a distress call.'],
+  [105, 'Back to the Future', 1985, 116, '/fNOH9f1aA7XRTzl1sAOx9iF553Q.jpg', [12, 35, 878], ['time travel', 'teenager', 'small town', 'inventor'], 'Robert Zemeckis', ['Michael J. Fox', 'Christopher Lloyd', 'Lea Thompson'], 8.3, 'A teenager is accidentally sent thirty years into the past in a time-traveling DeLorean.'],
+  [329, 'Jurassic Park', 1993, 127, '/oU7Oq2kFAAlGqbU4VoAE36g4hoI.jpg', [12, 878], ['dinosaur', 'theme park', 'genetic engineering', 'island'], 'Steven Spielberg', ['Sam Neill', 'Laura Dern', 'Jeff Goldblum'], 7.9, 'A theme park of cloned dinosaurs suffers a catastrophic breakdown.'],
+  [98, 'Gladiator', 2000, 155, '/ty8TGRuvJLPUmAR1H1nRIsgwvim.jpg', [28, 18, 12], ['ancient rome', 'revenge', 'arena', 'emperor'], 'Ridley Scott', ['Russell Crowe', 'Joaquin Phoenix', 'Connie Nielsen'], 8.2, 'A betrayed Roman general fights his way back as a gladiator to avenge his family.'],
+  [1124, 'The Prestige', 2006, 130, '/bdN3gXuIZYaJP7ftKK2sU0nPtEA.jpg', [18, 9648, 878], ['magician', 'rivalry', 'twist ending', 'obsession'], 'Christopher Nolan', ['Hugh Jackman', 'Christian Bale', 'Scarlett Johansson'], 8.2, 'Two rival stage magicians engage in a dangerous battle to create the ultimate illusion.'],
+  [77, 'Memento', 2000, 113, '/yuNs09hvpHVU1cBTCAk9zxsL2oW.jpg', [9648, 53], ['amnesia', 'nonlinear timeline', 'revenge', 'tattoo'], 'Christopher Nolan', ['Guy Pearce', 'Carrie-Anne Moss', 'Joe Pantoliano'], 8.2, 'A man with short-term memory loss hunts for his wife\u2019s killer using notes and tattoos.'],
+  [419430, 'Get Out', 2017, 104, '/tFXcEccSQMf3lfhfXKSU9iRBpa3.jpg', [27, 9648, 53], ['race', 'hypnosis', 'social thriller', 'meet the parents'], 'Jordan Peele', ['Daniel Kaluuya', 'Allison Williams', 'Catherine Keener'], 7.6, 'A young man uncovers a disturbing secret when he visits his girlfriend\u2019s family estate.'],
+  [493922, 'Hereditary', 2018, 127, '/hjlZSXM86wJrfCv5VKfR5DI2VeU.jpg', [27, 9648, 53], ['grief', 'cult', 'family trauma', 'slow burn'], 'Ari Aster', ['Toni Collette', 'Alex Wolff', 'Milly Shapiro'], 7.3, 'After the family matriarch dies, a grieving family is haunted by tragic and disturbing occurrences.'],
+  [694, 'The Shining', 1980, 144, '/xazWoLealQwEgqZ89MLZklLZD3k.jpg', [27, 53], ['isolation', 'hotel', 'madness', 'winter'], 'Stanley Kubrick', ['Jack Nicholson', 'Shelley Duvall', 'Danny Lloyd'], 8.2, 'A family heads to an isolated hotel for the winter where a sinister presence drives the father to madness.'],
+  [76341, 'Mad Max: Fury Road', 2015, 120, '/hA2ple9q4qnwxp3hKVNhroipsir.jpg', [28, 12, 878], ['post-apocalyptic', 'chase', 'desert', 'practical effects'], 'George Miller', ['Tom Hardy', 'Charlize Theron', 'Nicholas Hoult'], 7.6, 'In a post-apocalyptic wasteland, a woman rebels against a tyrant with the help of a drifter.'],
+  [335984, 'Blade Runner 2049', 2017, 164, '/gajva2L0rPYkEWjzgFlBXCAVBE5.jpg', [878, 18], ['replicant', 'dystopia', 'neo-noir', 'identity'], 'Denis Villeneuve', ['Ryan Gosling', 'Harrison Ford', 'Ana de Armas'], 7.6, 'A young blade runner unearths a secret that could plunge what\u2019s left of society into chaos.'],
+  [244786, 'Whiplash', 2014, 107, '/7fn624j5lj3xTme2SgiLCeuedmO.jpg', [18, 10402], ['jazz', 'obsession', 'mentor', 'drummer'], 'Damien Chazelle', ['Miles Teller', 'J.K. Simmons', 'Melissa Benoist'], 8.4, 'A promising young drummer enrolls at a cut-throat conservatory under a ruthless instructor.'],
+  [313369, 'La La Land', 2016, 128, '/uDO8zWDhfWwoFdKS4fzkUJt0Rf0.jpg', [35, 18, 10749, 10402], ['musical', 'los angeles', 'dreams', 'jazz'], 'Damien Chazelle', ['Ryan Gosling', 'Emma Stone', 'John Legend'], 7.9, 'A jazz pianist and an aspiring actress fall in love while pursuing their dreams in Los Angeles.'],
+  [37799, 'The Social Network', 2010, 121, '/n0ybibhJtQ5icDqTp8eRytcIHJx.jpg', [18], ['startup', 'betrayal', 'lawsuit', 'true story'], 'David Fincher', ['Jesse Eisenberg', 'Andrew Garfield', 'Justin Timberlake'], 7.4, 'The founding of Facebook and the lawsuits that followed.'],
+  [1949, 'Zodiac', 2007, 157, '/6YmeO4pB7XTh8P8F960O1uA14JO.jpg', [80, 18, 9648, 53], ['serial killer', 'obsession', 'journalism', 'unsolved'], 'David Fincher', ['Jake Gyllenhaal', 'Mark Ruffalo', 'Robert Downey Jr.'], 7.5, 'A cartoonist becomes obsessed with tracking down the Zodiac Killer.'],
+  [146233, 'Prisoners', 2013, 153, '/jsS3a3ep2KyBVmmiwaz3LvK49b1.jpg', [18, 53, 80], ['kidnapping', 'paranoia', 'slow burn', 'moral dilemma'], 'Denis Villeneuve', ['Hugh Jackman', 'Jake Gyllenhaal', 'Viola Davis'], 8.1, 'When his daughter goes missing, a desperate father takes matters into his own hands.'],
+  [6977, 'No Country for Old Men', 2007, 122, '/6d5XOczc226jECq0LIX0siKtgHR.jpg', [80, 18, 53], ['hitman', 'desert', 'neo-western', 'fate'], 'Joel Coen', ['Tommy Lee Jones', 'Javier Bardem', 'Josh Brolin'], 7.9, 'A hunter stumbles on drug money and is pursued by a relentless killer.'],
+  [7345, 'There Will Be Blood', 2007, 158, '/fa0RDkAlCec0STeMNAhPaF89q6U.jpg', [18], ['oil', 'greed', 'religion', 'character study'], 'Paul Thomas Anderson', ['Daniel Day-Lewis', 'Paul Dano', 'Kevin J. O\u2019Connor'], 8.1, 'A ruthless oilman\u2019s rise to power during the Southern California oil boom.'],
+  [210577, 'Gone Girl', 2014, 149, '/ts996lKsxvjkO2yiYG0ht4qAicO.jpg', [9648, 53, 18], ['missing wife', 'twist ending', 'marriage', 'media circus'], 'David Fincher', ['Ben Affleck', 'Rosamund Pike', 'Neil Patrick Harris'], 7.9, 'A man becomes the prime suspect when his wife disappears on their fifth anniversary.'],
+  [120467, 'The Grand Budapest Hotel', 2014, 100, '/eWdyYQreja6JGCzqHWXpWHDrrPo.jpg', [35, 18], ['hotel', 'symmetry', 'caper', 'whimsical'], 'Wes Anderson', ['Ralph Fiennes', 'Tony Revolori', 'F. Murray Abraham'], 8.0, 'A legendary concierge and his lobby boy become embroiled in the theft of a priceless painting.'],
+  [8363, 'Superbad', 2007, 113, '/ek8e8txUyUwd2BNqj6lFEerJfbq.jpg', [35], ['high school', 'friendship', 'party', 'coming of age'], 'Greg Mottola', ['Jonah Hill', 'Michael Cera', 'Christopher Mintz-Plasse'], 7.2, 'Two co-dependent high schoolers try to score alcohol for a party before graduation.'],
+  [115, 'The Big Lebowski', 1998, 117, '/9mprbw31MGdd66LR0AQKoDMoFRv.jpg', [35, 80], ['bowling', 'mistaken identity', 'cult classic', 'stoner'], 'Joel Coen', ['Jeff Bridges', 'John Goodman', 'Julianne Moore'], 7.8, 'A laid-back slacker is mistaken for a millionaire and drawn into a kidnapping scheme.'],
+  [137, 'Groundhog Day', 1993, 101, '/gCgt1WARPZaXnq523ySQEUKinCs.jpg', [35, 14, 10749], ['time loop', 'small town', 'redemption', 'weatherman'], 'Harold Ramis', ['Bill Murray', 'Andie MacDowell', 'Chris Elliott'], 7.6, 'A cynical weatherman relives the same day over and over again.'],
+  [329865, 'Arrival', 2016, 116, '/x2FJsf1ElAgr63Y3PNPtJrcmpoe.jpg', [18, 878, 9648], ['first contact', 'linguistics', 'nonlinear timeline', 'grief'], 'Denis Villeneuve', ['Amy Adams', 'Jeremy Renner', 'Forest Whitaker'], 7.6, 'A linguist works with the military to communicate with alien lifeforms.'],
+  [264660, 'Ex Machina', 2015, 108, '/dmJW8IAKHKxFNiUnoDR7JfsK7Rp.jpg', [18, 878], ['artificial intelligence', 'isolation', 'turing test', 'manipulation'], 'Alex Garland', ['Domhnall Gleeson', 'Alicia Vikander', 'Oscar Isaac'], 7.6, 'A programmer evaluates the human qualities of a breathtaking humanoid AI.'],
+  [1091, 'The Thing', 1982, 109, '/tzGY49kseSE9QAKk47uuDGwnSCu.jpg', [27, 9648, 878], ['antarctica', 'paranoia', 'shapeshifter', 'practical effects'], 'John Carpenter', ['Kurt Russell', 'Wilford Brimley', 'Keith David'], 8.1, 'An Antarctic research crew is hunted by a shape-shifting alien.'],
+  [447332, 'A Quiet Place', 2018, 91, '/nAU74GmpUk7t5iklEp3bufwDq4n.jpg', [27, 18, 878], ['silence', 'creature', 'family', 'survival'], 'John Krasinski', ['Emily Blunt', 'John Krasinski', 'Millicent Simmonds'], 7.4, 'A family must live in silence to avoid creatures that hunt by sound.'],
+  [270303, 'It Follows', 2015, 100, '/iwnQ1JH1wdWrGYkgWySptJ5284A.jpg', [27, 9648, 53], ['curse', 'slow burn', 'suburbia', 'synth score'], 'David Robert Mitchell', ['Maika Monroe', 'Keir Gilchrist', 'Daniel Zovatto'], 6.6, 'A young woman is followed by an unknown supernatural force after a sexual encounter.'],
+  [949, 'Heat', 1995, 170, '/umSVjVdbVwtx5ryCA2QXL44Durm.jpg', [28, 80, 18, 53], ['heist', 'cat and mouse', 'los angeles', 'shootout'], 'Michael Mann', ['Al Pacino', 'Robert De Niro', 'Val Kilmer'], 7.9, 'A group of professional bank robbers feel the heat from a relentless detective.'],
+  [64690, 'Drive', 2011, 100, '/602vevIURmpDfzbnv5Ubi6wIkQm.jpg', [18, 53, 80], ['getaway driver', 'neo-noir', 'synth score', 'stoic hero'], 'Nicolas Winding Refn', ['Ryan Gosling', 'Carey Mulligan', 'Bryan Cranston'], 7.6, 'A Hollywood stunt driver moonlights as a getaway driver and gets in over his head.'],
+  [242582, 'Nightcrawler', 2014, 118, '/j9HrX8f7GbZQm1BrBiR40uFQZSb.jpg', [80, 18, 53], ['journalism', 'sociopath', 'los angeles', 'night'], 'Dan Gilroy', ['Jake Gyllenhaal', 'Rene Russo', 'Riz Ahmed'], 7.7, 'A driven man discovers the world of nighttime crime journalism in Los Angeles.'],
+  [546554, 'Knives Out', 2019, 130, '/pThyQovXQrw2m0s9x82twj48Jq4.jpg', [35, 80, 9648], ['whodunit', 'family', 'detective', 'inheritance'], 'Rian Johnson', ['Daniel Craig', 'Chris Evans', 'Ana de Armas'], 7.8, 'A detective investigates the death of a patriarch of an eccentric, combative family.'],
+  [545611, 'Everything Everywhere All at Once', 2022, 140, '/u68AjlvlutfEIcpmbYpKcdi09ut.jpg', [28, 12, 878, 35], ['multiverse', 'mother daughter', 'absurdism', 'martial arts'], 'Daniel Kwan', ['Michelle Yeoh', 'Ke Huy Quan', 'Stephanie Hsu'], 7.8, 'A laundromat owner is swept into a multiverse adventure to save existence.'],
+  [438631, 'Dune', 2021, 155, '/d5NXSklXo0qyIYkgV94XAgMIckC.jpg', [878, 12], ['desert planet', 'chosen one', 'epic', 'empire'], 'Denis Villeneuve', ['Timoth\u00e9e Chalamet', 'Rebecca Ferguson', 'Oscar Isaac'], 7.8, 'A noble family becomes embroiled in a war for control of the galaxy\u2019s most valuable asset.'],
+  [280, 'Terminator 2: Judgment Day', 1991, 137, '/5M0j0B18abtBI5gi2RhfjjurTqb.jpg', [28, 53, 878], ['cyborg', 'time travel', 'apocalypse', 'chase'], 'James Cameron', ['Arnold Schwarzenegger', 'Linda Hamilton', 'Edward Furlong'], 8.1, 'A cyborg is sent back in time to protect a young boy destined to lead the human resistance.'],
+  [37165, 'The Truman Show', 1998, 103, '/vuza0WqY239yBXOadKlGwJsZJFE.jpg', [35, 18], ['reality tv', 'surveillance', 'small town', 'escape'], 'Peter Weir', ['Jim Carrey', 'Laura Linney', 'Ed Harris'], 8.1, 'An insurance salesman discovers his whole life is a reality TV show.'],
+  [38, 'Eternal Sunshine of the Spotless Mind', 2004, 108, '/5MwkWH9tYHv3mV9OdYTMR5qreIz.jpg', [878, 18, 10749], ['memory erasure', 'breakup', 'nonlinear timeline', 'melancholy'], 'Michel Gondry', ['Jim Carrey', 'Kate Winslet', 'Kirsten Dunst'], 8.1, 'A couple undergo a procedure to erase each other from their memories.'],
+  [4638, 'Hot Fuzz', 2007, 121, '/zPib4ukTSdXvHP9pxGkFCe34f3y.jpg', [80, 28, 35], ['small town', 'buddy cop', 'parody', 'conspiracy'], 'Edgar Wright', ['Simon Pegg', 'Nick Frost', 'Timothy Dalton'], 7.6, 'A top London cop is transferred to a sleepy village with a sinister secret.'],
+];
+
+export const FALLBACK_CATALOG: Movie[] = ROWS.map(
+  ([id, title, year, runtime, posterPath, genres, kws, director, cast, voteAverage, overview]) => ({
+    id,
+    title,
+    year,
+    runtime,
+    posterPath,
+    overview,
+    genres,
+    keywords: kws.map((name) => ({ id: 0, name })),
+    director,
+    cast: [...cast],
+    voteAverage,
+    voteCount: 10000,
+    detailed: true,
+  }),
+);
