@@ -8,7 +8,8 @@ import { posterUrl } from '../api/tmdb';
 import { Poster } from '../components/Poster';
 import { DetailsSheet } from '../components/DetailsSheet';
 import { metaLine } from '../components/format';
-import { IconCheck, IconClose, IconInfo } from '../components/Icons';
+import { IconCheck, IconClose } from '../components/Icons';
+import { SwipeDeck, type SwipeDeckHandle } from '../components/SwipeDeck';
 import { buildGroupStack, type StackPlayer } from '../room/groupStack';
 import { makePlayerId, makeRoomCode, SupabaseRoom, type Player, type Votes } from '../room/roomSync';
 
@@ -458,10 +459,39 @@ export function Room({ onKeys, onStream, streamLabel }: RoomProps) {
     }
   };
 
+  const roomDeckRef = useRef<SwipeDeckHandle>(null);
   const isLiveHost = sessionPlayers[0]?.id === myIdRef.current;
   const currentCard = stack[cursor];
+  const swipeLimit = mode === 'local' ? flightEnd : stack.length;
+  const nextCard = cursor + 1 < swipeLimit ? stack[cursor + 1] : null;
   const activeVoter = mode === 'local' ? sessionPlayers[turnIdx] : sessionPlayers.find((p) => p.id === myIdRef.current);
   const sharedTopGenres = topTags(mergedPreview.profile.genres, 3).map(([g]) => genreName(Number(g)));
+
+  const triggerRoomVote = useCallback((yes: boolean) => {
+    roomDeckRef.current?.fly(yes ? 'right' : 'left', yes ? 'YES →' : '← NO');
+  }, []);
+
+  useEffect(() => {
+    if (phase !== 'swiping' || !currentCard || matched || details) return;
+    const onKey = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)) return;
+      if (document.querySelector('[role="dialog"]')) return;
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      if (e.key === 'ArrowLeft') {
+        e.preventDefault();
+        triggerRoomVote(false);
+      } else if (e.key === 'ArrowRight') {
+        e.preventDefault();
+        triggerRoomVote(true);
+      } else if (e.key === 'i') {
+        e.preventDefault();
+        setDetails(currentCard);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [phase, currentCard, matched, details, triggerRoomVote]);
 
   const rankedResults = useMemo(() => {
     return stack
@@ -828,10 +858,10 @@ export function Room({ onKeys, onStream, streamLabel }: RoomProps) {
       {/* ------------------------- SWIPING ------------------------- */}
       {phase === 'swiping' && currentCard && (
         <div className="flex min-h-0 flex-1 flex-col">
-          <div className="flex shrink-0 items-center justify-between px-4 pb-2 pt-2.5 font-mono text-[11px] uppercase tracking-[0.1em] text-mute">
+          <div className="flex shrink-0 items-center justify-between px-4 pb-1 pt-2 font-mono text-[11px] uppercase tracking-[0.1em] text-mute">
             <span className="text-paper">
               {mode === 'local' ? `${activeVoter?.name ?? ''} · ` : ''}
-              {cursor + 1}/{mode === 'local' ? flightEnd : stack.length}
+              {cursor + 1}/{swipeLimit}
             </span>
             {mode === 'local' && turnIdx === 0 && cursor > flightStart ? (
               <button id="room-pass-early" onClick={passEarly} className="h-8 text-paper underline-offset-4 hover:underline">
@@ -842,56 +872,37 @@ export function Room({ onKeys, onStream, streamLabel }: RoomProps) {
             )}
           </div>
 
-          {/* Crisp 2:3 Poster — sole color on screen */}
-          <div className="relative flex min-h-0 flex-1 items-center justify-center px-4" style={{ containerType: 'size' }}>
-            <div className="relative" style={{ width: 'min(100cqw, calc(100cqh * 2 / 3))' }}>
-              <Poster movie={currentCard.movie} eager className="w-full rounded-[6px]" />
-            </div>
-          </div>
+          <SwipeDeck
+            ref={roomDeckRef}
+            current={{
+              candidate: currentCard,
+              avail: resolveAvailability(currentCard.movie, settings.streaming),
+            }}
+            next={
+              nextCard
+                ? {
+                    candidate: nextCard,
+                    avail: resolveAvailability(nextCard.movie, settings.streaming),
+                  }
+                : null
+            }
+            labels={{ left: '← NO', right: 'YES →' }}
+            onSwipe={(dir) => castVote(dir === 'right')}
+            onDetails={(c) => setDetails(c)}
+          />
 
-          <div className="flex items-end gap-3 px-5 pt-3">
-            <div className="min-w-0 flex-1">
-              {(() => {
-                const avail = resolveAvailability(currentCard.movie, settings.streaming);
-                if (!avail.pill) return null;
-                const hi = avail.status === 'home' || avail.status === 'vpn';
-                return (
-                  <button
-                    type="button"
-                    onClick={() => setDetails(currentCard)}
-                    className={`mb-1.5 inline-block max-w-full truncate border px-2.5 py-1 font-mono text-[11px] uppercase tracking-[0.06em] ${
-                      hi ? 'border-paper bg-paper text-ink' : avail.status === 'addon_trap' ? 'border-paper text-paper' : 'hairline text-mute'
-                    }`}
-                  >
-                    {avail.pill}
-                  </button>
-                );
-              })()}
-              <h2 className="truncate text-[21px] font-semibold leading-tight tracking-[-0.02em]">{currentCard.movie.title}</h2>
-              <p className="mt-1 font-mono text-[12px] uppercase tracking-[0.08em] text-paper/90">
-                {metaLine(currentCard.movie.year, currentCard.movie.runtime, currentCard.score)}
-              </p>
-              <p className="mt-0.5 truncate font-mono text-[12px] text-mute">
-                <span className="text-paper/60">{currentCard.aiReason ? 'AI ↳ ' : '↳ '}</span>
-                {currentCard.aiReason ?? currentCard.why}
-              </p>
+          <div className="shrink-0 px-4 pb-3 pt-1.5">
+            <div className="mb-2 flex items-center justify-center font-mono text-[11px] uppercase tracking-[0.13em] text-mute">
+              ← Swipe No · Tap for Info · Swipe Yes →
             </div>
-            <button
-              onClick={() => setDetails(currentCard)}
-              aria-label="Details"
-              className="mb-0.5 flex h-11 w-11 shrink-0 items-center justify-center rounded-full border hairline text-paper transition-colors hover:border-paper active:scale-95"
-            >
-              <IconInfo width={19} height={19} />
-            </button>
-          </div>
-
-          <div className="grid grid-cols-2 gap-2 px-4 pb-3 pt-3.5">
-            <button id="room-vote-no" className="btn" onClick={() => castVote(false)}>
-              No
-            </button>
-            <button id="room-vote-yes" className="btn btn-solid" onClick={() => castVote(true)}>
-              Yes
-            </button>
+            <div className="grid grid-cols-2 gap-2">
+              <button id="room-vote-no" className="btn" onClick={() => triggerRoomVote(false)}>
+                <IconClose width={15} height={15} /> No
+              </button>
+              <button id="room-vote-yes" className="btn btn-solid" onClick={() => triggerRoomVote(true)}>
+                <IconCheck width={15} height={15} /> Yes
+              </button>
+            </div>
           </div>
         </div>
       )}

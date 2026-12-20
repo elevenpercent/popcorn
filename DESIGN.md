@@ -22,12 +22,12 @@ No other hex values, gradients, box shadows, or text shadows are permitted anywh
 ## Layout & Spacing
 - Phone-first `100dvh` locked viewport (`max-w-md` centered column on desktop) with `env(safe-area-inset-*)` padding applied on `#root` and `TabBar`.
 - Single unified `TopBar` hosted in `App.tsx` (eliminates duplicate landmarks, repeated headers, and duplicate IDs).
-- Vertical snap feed (`scroll-snap-type: y mandatory`) with `2:3` posters framed at maximum unobscured scale.
+- Tactile swipe card stack (`SwipeDeck`) in both `Feed` and `Room`, with 60fps pointer physics, monochrome stamps, a peeking next card, and `2:3` posters framed at maximum unobscured scale.
 - Progressive disclosure inside drawers (`StreamSetupSheet`): core choices immediately visible; infrequent options (`Free / Library`, `Additional Store`, channel equivalents toggle, custom provider search) collapsed behind a 1-tap disclosure.
 
 ## Interaction, Touch & Accessibility
 - Minimum chip/pill tap height: **`36px` (`h-9`)**. Primary action controls: **`40px–48px`**.
 - Keyboard focus: global `:focus-visible` outline (`1.5px solid #FFFFFF`, `outline-offset: 2px`).
 - Modal backdrops use non-focusable `div[aria-hidden="true"]` overlays; `Escape` dismisses all sheets.
-- Feed keyboard shortcuts: `↓`/`j` next, `↑`/`k` previous, `s` save, `l` love, `x` skip, `i` details, `z` undo.
+- Feed swipe & keyboard shortcuts: `←`/`x` skip (or hate), `→`/`s` save (or love), `↑`/`l` love (or like), `e` toggle Seen It mode, `i` details, `z` undo. Room swiping: `←` no, `→` yes.
 - Full `prefers-reduced-motion` support disabling transitions and animations.
